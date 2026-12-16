@@ -102,9 +102,12 @@ struct tty_queue * table_list[]={
 	&tty_table[2].read_q, &tty_table[2].write_q
 	};
 
+/* 初始化 tty 的两个实现：串口和 console */
 void tty_init(void)
 {
+	// 初始化串口 1、2
 	rs_init();
+	// 初始化 console
 	con_init();
 }
 

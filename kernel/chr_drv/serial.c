@@ -34,12 +34,16 @@ static void init(int port)
 	(void)inb(port);	/* read data port to reset things (?) */
 }
 
+/* 初始化串口 1、2 */
 void rs_init(void)
 {
-	set_intr_gate(0x24,rs1_interrupt);
-	set_intr_gate(0x23,rs2_interrupt);
+	// 设置串口 1、2 的中断处理程序
+	set_intr_gate(0x24,rs1_interrupt); // IRQ4 → 串口 1
+	set_intr_gate(0x23,rs2_interrupt); // IRQ3 → 串口 2
+	// 配置 UART 寄存器，端口地址存在 read_q.data 里
 	init(tty_table[1].read_q.data);
 	init(tty_table[2].read_q.data);
+	// 解除主片 8259A 的 IRQ3、IRQ4 中断屏蔽，允许串口发中断请求
 	outb(inb_p(0x21)&0xE7,0x21);
 }
 

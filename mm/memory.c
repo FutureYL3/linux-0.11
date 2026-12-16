@@ -396,11 +396,17 @@ void do_no_page(unsigned long error_code,unsigned long address)
 	oom();
 }
 
+/* mem_map[] 只覆盖 1MB~16MB（3840 项）
+ *
+ * 这 3840 项里，落在内核+缓冲区（1MB ~ start_mem）的保持 USED 占用
+ * 只有 start_mem ~ end_mem 这段被标 0 空闲
+ */
 void mem_init(long start_mem, long end_mem)
 {
 	int i;
 
 	HIGH_MEMORY = end_mem;
+	// 标记所有内存页为已使用
 	for (i=0 ; i<PAGING_PAGES ; i++)
 		mem_map[i] = USED;
 	i = MAP_NR(start_mem);

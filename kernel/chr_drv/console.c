@@ -614,18 +614,25 @@ void con_write(struct tty_struct * tty)
  * Reads the information preserved by setup.s to determine the current display
  * type and sets everything accordingly.
  */
+
+ /*
+  * tty 与 console 两者是抽象层与具体驱动的关系，console 只是 tty 0 的具体实现
+  * 
+  * tty 层关心 "字符流如何被加工"（回车转换、退格、^C 产生 SIGINT、行缓冲）
+  * console 层关心 "字符如何落到具体硬件"（显存位置、属性字节、串口波特率）
+  */
 void con_init(void)
 {
 	register unsigned char a;
 	char *display_desc = "????";
 	char *display_ptr;
-
+	// 从 setup.s 留下的 0x90000 区读取原始显示参数
 	video_num_columns = ORIG_VIDEO_COLS;
 	video_size_row = video_num_columns * 2;
 	video_num_lines = ORIG_VIDEO_LINES;
 	video_page = ORIG_VIDEO_PAGE;
 	video_erase_char = 0x0720;
-	
+	//  判断显卡类型，确定显存地址和寄存器端口
 	if (ORIG_VIDEO_MODE == 7)			/* Is this a monochrome display? */
 	{
 		video_mem_start = 0xb0000;
@@ -664,7 +671,7 @@ void con_init(void)
 	}
 
 	/* Let the user known what kind of display driver we are using */
-	
+	// 在屏幕右上角写驱动标识
 	display_ptr = ((char *)video_mem_start) + video_size_row - 8;
 	while (*display_desc)
 	{
@@ -673,15 +680,15 @@ void con_init(void)
 	}
 	
 	/* Initialize the variables used for scrolling (mostly EGA/VGA)	*/
-	
+	// 初始化滚动相关变量
 	origin	= video_mem_start;
 	scr_end	= video_mem_start + video_num_lines * video_size_row;
 	top	= 0;
 	bottom	= video_num_lines;
-
+	// 调整光标位置 + 开启键盘中断
 	gotoxy(ORIG_X,ORIG_Y);
-	set_trap_gate(0x21,&keyboard_interrupt);
-	outb_p(inb_p(0x21)&0xfd,0x21);
+	set_trap_gate(0x21,&keyboard_interrupt); // IRQ1 → 键盘中断
+	outb_p(inb_p(0x21)&0xfd,0x21); // 解除主片 8259A 的 IRQ1 中断屏蔽，允许键盘发中断请求
 	a=inb_p(0x61);
 	outb_p(a|0x80,0x61);
 	outb(a,0x61);

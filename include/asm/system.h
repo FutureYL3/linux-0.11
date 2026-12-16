@@ -30,12 +30,15 @@ __asm__ ("movw %%dx,%%ax\n\t" \
 	"o" (*(4+(char *) (gate_addr))), \
 	"d" ((char *) (addr)),"a" (0x00080000))
 
+// 中断门：进入时自动清 IF，屏蔽中断，仅限内核态调用
 #define set_intr_gate(n,addr) \
 	_set_gate(&idt[n],14,0,addr)
 
+// 陷阱门：进入时不清 IF，中断仍可响应，仅限内核态调用
 #define set_trap_gate(n,addr) \
 	_set_gate(&idt[n],15,0,addr)
 
+// 陷阱门但允许用户态 int n（如 int 0x80）
 #define set_system_gate(n,addr) \
 	_set_gate(&idt[n],15,3,addr)
 

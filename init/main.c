@@ -55,9 +55,9 @@ extern long startup_time;
 /*
  * This is set up by the setup-routine at boot-time
  */
-#define EXT_MEM_K (*(unsigned short *)0x90002)
-#define DRIVE_INFO (*(struct drive_info *)0x90080)
-#define ORIG_ROOT_DEV (*(unsigned short *)0x901FC)
+#define EXT_MEM_K (*(unsigned short *)0x90002)		// 扩展内存大小，单位为 KB
+#define DRIVE_INFO (*(struct drive_info *)0x90080)	// 硬盘驱动器参数表
+#define ORIG_ROOT_DEV (*(unsigned short *)0x901FC)	// 根设备号
 
 /*
  * Yeah, yeah, it's ugly, but I cannot find how to do this correctly
@@ -73,6 +73,7 @@ inb_p(0x71); \
 
 #define BCD_TO_BIN(val) ((val)=((val)&15) + ((val)>>4)*10)
 
+/* 从 CMOS 实时时钟读开机时刻，算出 Unix 时间戳存入 startup_time */
 static void time_init(void)
 {
 	struct tm time;
@@ -85,13 +86,17 @@ static void time_init(void)
 		time.tm_mon = CMOS_READ(8);
 		time.tm_year = CMOS_READ(9);
 	} while (time.tm_sec != CMOS_READ(0));
+	// CMOS 默认输出 BCD 码（如 0x59 表示 59），要转成普通整数
 	BCD_TO_BIN(time.tm_sec);
 	BCD_TO_BIN(time.tm_min);
 	BCD_TO_BIN(time.tm_hour);
 	BCD_TO_BIN(time.tm_mday);
 	BCD_TO_BIN(time.tm_mon);
 	BCD_TO_BIN(time.tm_year);
+	// CMOS 的月份是 1~12，而 struct tm 约定 0~11，所以减一
 	time.tm_mon--;
+	// 转成时间戳
+	// kernel_mktime()（mktime.c）把年月日时分秒折算成自 1970-01-01 00:00:00 起的秒数
 	startup_time = kernel_mktime(&time);
 }
 
@@ -107,28 +112,49 @@ void main(void)		/* This really IS void, no error here. */
  * Interrupts are still disabled. Do necessary setups, then
  * enable them
  */
+	/*
+	 * 读取（备份）机器系统数据区域的原始根设备号，驱动器信息，内存大小信息到 C 的全局变量中
+	 * 这些机器系统数据是由 setup.s 在内核启动时从 BIOS 中读取的，存储在 0x90000 处的机器系统数据区域中
+	 */
  	ROOT_DEV = ORIG_ROOT_DEV;
  	drive_info = DRIVE_INFO;
-	memory_end = (1<<20) + (EXT_MEM_K<<10);
-	memory_end &= 0xfffff000;
+	memory_end = (1<<20) + (EXT_MEM_K<<10);	// 1MB + 扩展内存大小
+	memory_end &= 0xfffff000;				// 4KB 对齐
+	// 16MB 以上的内存不使用
 	if (memory_end > 16*1024*1024)
 		memory_end = 16*1024*1024;
+	/*
+	 * 根据机器内存大小设置缓冲区末端地址：
+	 * 1MB < 内存 <= 6MB，缓冲区末端地址 = 1MB
+	 * 6MB < 内存 <= 12MB，缓冲区末端地址 = 2MB
+	 * 12MB < 内存 <= 16MB，缓冲区末端地址 = 4MB
+	 */ 
 	if (memory_end > 12*1024*1024) 
 		buffer_memory_end = 4*1024*1024;
 	else if (memory_end > 6*1024*1024)
 		buffer_memory_end = 2*1024*1024;
 	else
 		buffer_memory_end = 1*1024*1024;
+	// 主内存起始地址为缓冲区末端地址
 	main_memory_start = buffer_memory_end;
 #ifdef RAMDISK
+	// 默认主内存紧接缓冲区之后。
+	// 如果编译时定义了 RAMDISK，就在缓冲区后面划一块当虚拟盘，rd_init 返回占用字节数后，主内存再后移。
 	main_memory_start += rd_init(main_memory_start, RAMDISK*1024);
 #endif
+	// 初始化内存管理，设置内存页映射表 mem_map[]，标记内核+缓冲区占用的内存页为 USED，主内存空闲的内存页为 0
 	mem_init(main_memory_start,memory_end);
+	// 初始化 IDT：设置异常处理程序入口地址，设置中断门/陷阱门属性
 	trap_init();
+	// 初始化块设备请求队列
 	blk_dev_init();
+	// 初始化字符设备，实际为空
 	chr_dev_init();
+	// 初始化 tty 设备
 	tty_init();
+	// 初始化系统时间，得到自 1970-01-01 00:00:00 起的秒数
 	time_init();
+	// 
 	sched_init();
 	buffer_init(buffer_memory_end);
 	hd_init();
