@@ -340,10 +340,19 @@ void do_hd_request(void)
 		panic("unknown hd-command");
 }
 
+// 把硬盘驱动挂到块设备层，并把硬盘用的中断线接通
 void hd_init(void)
 {
+	// 注册硬盘的请求处理函数
 	blk_dev[MAJOR_NR].request_fn = DEVICE_REQUEST;
+	// 注册硬盘的中断处理函数
+	/*
+	 * setup.s 重编程 8259A 后，中断向量映射为：
+	 * - 主 PIC 的 IRQ0-IRQ7 → 0x20-0x27
+	 * - 从 PIC 的 IRQ8-IRQ15 → 0x28-0x2F
+	 */
 	set_intr_gate(0x2E,&hd_interrupt);
+	//  解除主 PIC 的 IRQ2 屏蔽（级联位）和从 PIC 的 IRQ14 屏蔽
 	outb_p(inb_p(0x21)&0xfb,0x21);
 	outb(inb_p(0xA1)&0xbf,0xA1);
 }

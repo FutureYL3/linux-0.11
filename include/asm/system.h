@@ -1,14 +1,18 @@
+/*
+ * 手工在栈上伪造一个用于"从中断返回"的栈帧，然后执行 iret，
+ * 利用 CPU 的特权级切换机制，从内核态（ring 0）无缝降到用户态（ring 3）继续执行下一条指令
+ */
 #define move_to_user_mode() \
-__asm__ ("movl %%esp,%%eax\n\t" \
-	"pushl $0x17\n\t" \
-	"pushl %%eax\n\t" \
-	"pushfl\n\t" \
-	"pushl $0x0f\n\t" \
-	"pushl $1f\n\t" \
-	"iret\n" \
-	"1:\tmovl $0x17,%%eax\n\t" \
-	"movw %%ax,%%ds\n\t" \
-	"movw %%ax,%%es\n\t" \
+__asm__ ("movl %%esp,%%eax\n\t" /* 保存当前 esp 到 eax */ \
+	"pushl $0x17\n\t" 			/* 入栈用户态栈段选择子 SS */ \
+	"pushl %%eax\n\t" 			/* 入栈用户态 ESP（当前 esp），是当前内核栈的栈顶 */ \
+	"pushfl\n\t" 				/* 入栈 EFLAGS（当前标志寄存器） */ \
+	"pushl $0x0f\n\t" 			/* 入栈用户态代码段选择子 CS */ \
+	"pushl $1f\n\t" 			/* 入栈返回地址（下方 lable 为 1 的地址） */ \
+	"iret\n" 					/* 中断返回 → 完成特权级切换 */ \
+	"1:\tmovl $0x17,%%eax\n\t" 	/* 将 0x17（用户数据段选择子） 立即数放到 eax 里（此处开始，已经处于用户态 ring3） */ \
+	"movw %%ax,%%ds\n\t" 		/* 用户态下把段寄存器 DS/ES/FS/GS 都设为用户数据段选择子 0x17， */ \
+	"movw %%ax,%%es\n\t" 		/* 之后用户态代码/数据都通过 CS=0x0f、DS/ES/FS/GS/SS=0x17 寻址。 */ \
 	"movw %%ax,%%fs\n\t" \
 	"movw %%ax,%%gs" \
 	:::"ax")

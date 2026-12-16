@@ -382,6 +382,50 @@ int sys_nice(long increment)
 	return 0;
 }
 
+/*
+ * GDT 表与 TSS、LDT 描述符的关系：
+ * GDT（全局描述符表，256 项）
+ * ├─ [0] 空
+ * ├─ [1] 内核代码段 (选择子 0x08)
+ * ├─ [2] 内核数据段 (选择子 0x10)
+ * ├─ [3] 临时
+ * ├─ [4] 任务0 的 TSS 描述符 ──► init_task.task.tss（104 字节结构）
+ * ├─ [5] 任务0 的 LDT 描述符 ──► init_task.task.ldt[3]（每任务私有的段表）
+ * ├─ [6] 任务1 的 TSS 描述符
+ * ├─ [7] 任务1 的 LDT 描述符
+ * └─ ... 每个任务占 2 项
+ */
+
+// TSS：Task State Segment（任务状态段）
+// TSS 是 CPU 硬件定义的、保存一个任务运行现场的结构，Linux 0.11 把它嵌在每个 task_struct 里，主要包括：
+// 1. 任务运行现场寄存器（EIP、EFLAGS、通用寄存器、段寄存器）：用于上下文切换时保存/恢复任务现场
+// 2. 内核栈指针（ESP0、SS0）：用于从用户态切换到内核态时切换到该任务的内核栈
+// 3. 任务局部描述符表选择子（LDT）：用于指定该任务的局部描述符表
+
+// LDT：Local Descriptor Table（局部描述符表）
+// LDT 是每个任务私有的段描述符表，作用和 GDT 一样（存放代码段、数据段等描述符），区别是 GDT 全局共享，
+// 而 LDT 由任务自己拥有、通过 TR 对应的 TSS 中的 ldt 选择子挂接。CPU 用 LDTR 寄存器记住当前 LDT 的基址和长度。
+// Linux 0.11 中每个任务的 LDT 只有 3 项：
+	/*
+	* ldt[0] = 空描述符
+	* ldt[1] = 用户代码段（0x9f, 0xc0fa00）→ 基址 0，限长 640KB，ring3，可读可执行
+	* ldt[2] = 用户数据段（0x9f, 0xc0f200）→ 基址 0，限长 640KB，ring3，可读可写
+	*/
+// 为什么需要它？线性地址空间里每个进程的**代码/数据段基址不同**（0.11 给每个进程划不同的线性地址区），
+// 而 GDT 是所有任务共享的一张表，不可能给每个任务放一套不同的代码/数据段描述符。所以：
+// - GDT 里只放全局的段（内核代码/数据）和每个任务的 TSS、LDT 描述符（各占 1 项）。
+// - LDT 里放每个任务专属的用户态代码/数据段，进程 fork 时在 copy_mem 里把 p->ldt[1]、p->ldt[2] 的基址改成新进程的地址空间起点，并通过 set_ldt_desc 把新的 LDT 描述符登记到 GDT。
+
+/*
+ * 总结一下：sched_init 做了 7 件事：
+ * 1. 校验 sigaction 大小
+ * 2. 为任务 0 建立 GDT 中的 TSS/LDT 描述符
+ * 3. 初始化 task[] 其余槽位
+ * 4. 清 NT 标志
+ * 5. 把 TR/LDTR 指向任务 0
+ * 6. 把定时器设为 100Hz 并注册并使能时钟中断
+ * 7. 注册 0x80 系统调用门
+ */
 void sched_init(void)
 {
 	int i;
@@ -389,24 +433,35 @@ void sched_init(void)
 
 	if (sizeof(struct sigaction) != 16)
 		panic("Struct sigaction MUST be 16 bytes");
-	set_tss_desc(gdt+FIRST_TSS_ENTRY,&(init_task.task.tss));
-	set_ldt_desc(gdt+FIRST_LDT_ENTRY,&(init_task.task.ldt));
-	p = gdt+2+FIRST_TSS_ENTRY;
+
+	// gdt 是 boot/head.s 定义的 _gdt（256 项）：
+	// 0 号空描述符、1 号内核代码段、2 号内核数据段、3 号临时项，之后留给各任务的 TSS/LDT
+	// 设置任务 0 的 TSS/LDT 描述符
+	set_tss_desc(gdt+FIRST_TSS_ENTRY,&(init_task.task.tss)); // GDT[4] → 任务0 TSS
+	set_ldt_desc(gdt+FIRST_LDT_ENTRY,&(init_task.task.ldt)); // GDT[5] → 任务0 LDT
+	p = gdt+2+FIRST_TSS_ENTRY; // 跳过任务 0 的 TSS/LDT，清空剩余任务的 TSS/LDT（因为还未存在）
 	for(i=1;i<NR_TASKS;i++) {
 		task[i] = NULL;
-		p->a=p->b=0;
+		p->a=p->b=0;	// 清空任务 i 的 TSS
 		p++;
-		p->a=p->b=0;
+		p->a=p->b=0;	// 清空任务 i 的 LDT
 		p++;
 	}
-/* Clear NT, so that we won't have troubles with that later on */
+	/* Clear NT, so that we won't have troubles with that later on */
+	// 把 EFLAGS 的 NT（Nested Task，bit 14，0x4000）清零
+	// 否则后面 move_to_user_mode() 里的 iret 可能因 NT=1 触发意外的任务返回/切换
 	__asm__("pushfl ; andl $0xffffbfff,(%esp) ; popfl");
-	ltr(0);
-	lldt(0);
+	//
+	ltr(0);  // TR → TSS0（选择子 0x20）
+	lldt(0); // LDTR → LDT0（选择子 0x28）
+	// 配置 PC 上的 8253/8254 PIT（Programmable Interval Timer，可编程定时/计数器），
+	// 目的是让硬件每隔 10ms 产生一次 IRQ0 时钟中断
 	outb_p(0x36,0x43);		/* binary, mode 3, LSB/MSB, ch 0 */
 	outb_p(LATCH & 0xff , 0x40);	/* LSB */
 	outb(LATCH >> 8 , 0x40);	/* MSB */
-	set_intr_gate(0x20,&timer_interrupt);
-	outb(inb_p(0x21)&~0x01,0x21);
+	// 设置中断向量 0x20（IRQ0）的 handler 为 timer_interrupt 函数
+	set_intr_gate(0x20,&timer_interrupt); 
+	outb(inb_p(0x21)&~0x01,0x21); // 允许 IRQ0（8259A 主片的 bit0）中断请求
+	// 设置中断向量 0x80（系统调用）的 handler 为 system_call
 	set_system_gate(0x80,&system_call);
 }

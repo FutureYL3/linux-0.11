@@ -345,37 +345,69 @@ struct buffer_head * breada(int dev,int first, ...)
 	return (NULL);
 }
 
+/*
+ * 在低地址内存里切出一块缓冲池，建立 Linux 0.11 的块设备缓冲区管理结构（buffer cache 的元数据 + 数据块），
+ * 并把空闲链表和哈希表初始化好
+ */
 void buffer_init(long buffer_end)
 {
-	struct buffer_head * h = start_buffer;
-	void * b;
+	// 先看调用前 main() 已经算好的几个地址（main.c）：
+	// end：链接器符号，内核镜像（代码 + 数据 + bss）的末尾地址，内核加载在物理地址 0。
+	// buffer_memory_end：缓冲区内存区的上端，根据总内存取 1MB / 2MB / 4MB。
+	// main_memory_start：主内存区起点（供 mem_init 管理的空闲页），紧跟在缓冲区（以及可选 ramdisk）之后。
+	// buffer_init 在这之间切出两部分，相向生长：
+	//  低地址
+	//  0x00000  ┌──────────────────────────────┐
+	//           │ 内核镜像 (内核代码/数据/bss)   │
+	//   &end ──►├──────────────────────────────┤
+	//           │ buffer_head[0]  (元数据)       │  ← start_buffer，向上增长
+	//           │ buffer_head[1]                │
+	//           │ ...                           │
+	//           │ buffer_head[n-1]              │
+	//           │ (可能有少量剩余空隙)            │
+	//           │ 数据块 n-1 (1024B)            │  ← 最低的数据块
+	//           │ ...                           │
+	//           │ 数据块 1 (1024B)              │
+	//           │ 数据块 0 (1024B)              │  ← 最高的数据块，初始 b
+	//           │ [640KB~1MB 被跳过: 显存/ROM]   │  (0xA0000 ~ 0xFFFFF)
+	// buffer_end ──►└──────────────────────────┘
+	//           │ 主内存区（mem_init 标记为空闲页）│
+	// 高地址
+
+	struct buffer_head * h = start_buffer; // 向上移动，指向下一个待初始化的 buffer_head
+	void * b;							   // 向下移动，指向下一个待分配的数据块
 	int i;
 
 	if (buffer_end == 1<<20)
-		b = (void *) (640*1024);
+		b = (void *) (640*1024); // 1MB < 内存 <= 6MB 时，缓冲区末端地址 = 1MB，此时缓冲区最高数据块在 640KB，跳过 640KB~1MB 的为显存/ROM 区
 	else
-		b = (void *) buffer_end;
+		b = (void *) buffer_end; // 否则，缓冲区末端地址 = buffer_memory_end
+	// 从两端向中间分配：buffer head 数组向上、block 向下，两者不能重叠；一旦快到碰头就停止。剩下的零头空间就闲置。
 	while ( (b -= BLOCK_SIZE) >= ((void *) (h+1)) ) {
-		h->b_dev = 0;
-		h->b_dirt = 0;
-		h->b_count = 0;
-		h->b_lock = 0;
-		h->b_uptodate = 0;
-		h->b_wait = NULL;
-		h->b_next = NULL;
-		h->b_prev = NULL;
-		h->b_data = (char *) b;
-		h->b_prev_free = h-1;
+		h->b_dev = 0; 				// 0 表示这个 buffer 当前未绑定到任何设备（空闲）
+		h->b_dirt = 0;				// 干净，不是脏块
+		h->b_count = 0;				// 引用计数为 0，没人使用
+		h->b_lock = 0;				// 未加锁
+		h->b_uptodate = 0;			// 数据内容无效（还没从磁盘读过）
+		h->b_wait = NULL;			// 没有等待该块的任务
+		h->b_next = NULL;			// 哈希链指针，暂为空
+		h->b_prev = NULL;			// 哈希链指针，暂为空
+		h->b_data = (char *) b;		// 指向该缓冲区对应的数据块
+		h->b_prev_free = h-1;		// 先按线性双向链表串起来
 		h->b_next_free = h+1;
 		h++;
 		NR_BUFFERS++;
+		// 跳过显存/ROM 保留区
 		if (b == (void *) 0x100000)
 			b = (void *) 0xA0000;
 	}
-	h--;
+	h--; // 指向最后一个 buffer_head
+	// 构建 free_list 为循环链表指向刚刚初始化的 buffer_head 数组
 	free_list = start_buffer;
 	free_list->b_prev_free = h;
 	h->b_next_free = free_list;
+	// 清空哈希表：用来按 (b_dev, b_blocknr) 经 _hashfn 定位某个磁盘块在缓存中的 buffer_head，
+	// 实现「同一个磁盘块在内存中最多一份缓存」的查找
 	for (i=0;i<NR_HASH;i++)
 		hash_table[i]=NULL;
 }	

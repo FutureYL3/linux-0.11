@@ -51,6 +51,12 @@ extern struct blk_dev_struct blk_dev[NR_BLK_DEV];
 extern struct request request[NR_REQUEST];
 extern struct task_struct * wait_for_request;
 
+/*
+ * #include "blk.h" 时，blk.h 根据 MAJOR_NR（定义在各个类型的设备的头文件中） 展开出一组宏：
+ * - DEVICE_REQUEST → do_rd_request/do_fd_request/do_hd_request
+ * - DEVICE_NAME → "ramdisk"/"floppy"/"harddisk"
+ * - DEVICE_INTR → do_floppy/do_hd
+ */
 #ifdef MAJOR_NR
 
 /*

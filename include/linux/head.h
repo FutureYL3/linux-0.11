@@ -2,7 +2,7 @@
 #define _HEAD_H
 
 typedef struct desc_struct {
-	unsigned long a,b;
+	unsigned long a,b;		// 两个 32 位的 long 组成一个 8 字节的段描述符
 } desc_table[256];
 
 extern unsigned long pg_dir[1024];

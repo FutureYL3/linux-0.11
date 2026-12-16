@@ -154,10 +154,15 @@ void main(void)		/* This really IS void, no error here. */
 	tty_init();
 	// 初始化系统时间，得到自 1970-01-01 00:00:00 起的秒数
 	time_init();
-	// 
+	// 初始化调度器：设置任务 0 的 TSS/LDT 描述符，清空其余任务的 TSS/LDT，设置 TR/LDTR，
+	// 设置定时器 100Hz 并注册时钟中断处理程序，设置系统调用入口
 	sched_init();
+	// 初始化缓冲池，建立 Linux 0.11 的块设备缓冲区管理结构（buffer cache 的元数据 + 数据块），
+	// 并把空闲链表和哈希表初始化好
 	buffer_init(buffer_memory_end);
+	// 初始化硬盘
 	hd_init();
+	// 初始化软盘
 	floppy_init();
 	// 此处才开中断，之前都处于关中断状态
 	sti();

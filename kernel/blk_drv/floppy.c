@@ -456,7 +456,10 @@ void do_fd_request(void)
 
 void floppy_init(void)
 {
+	// 注册软盘的请求处理函数
 	blk_dev[MAJOR_NR].request_fn = DEVICE_REQUEST;
+	// 注册软盘的中断处理函数
 	set_trap_gate(0x26,&floppy_interrupt);
+	// 解除主 PIC 的 IRQ6 屏蔽（软盘中断线）
 	outb(inb_p(0x21)&~0x40,0x21);
 }
