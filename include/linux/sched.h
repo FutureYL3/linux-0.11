@@ -168,19 +168,26 @@ __asm__("str %%ax\n\t" \
  * This also clears the TS-flag if the task we switched to has used
  * tha math co-processor latest.
  */
+/*
+ * switch_to(n)
+ *
+ * 用硬件任务切换切到任务 n：把 TSS 选择子当作远跳转目标，执行 ljmp 后由 CPU 自动
+ * 把当前现场存进当前任务的 TSS，从目标任务 TSS 恢复现场（EIP/ESP/EFLAGS/通用寄存器/段寄存器），
+ * 同时 TR ← 目标任务 TSS、LDTR ← 目标任务 TSS.ldt、CR0.TS 置 1。
+ */
 #define switch_to(n) {\
-struct {long a,b;} __tmp; \
-__asm__("cmpl %%ecx,_current\n\t" \
-	"je 1f\n\t" \
-	"movw %%dx,%1\n\t" \
-	"xchgl %%ecx,_current\n\t" \
-	"ljmp %0\n\t" \
-	"cmpl %%ecx,_last_task_used_math\n\t" \
-	"jne 1f\n\t" \
-	"clts\n" \
+struct {long a,b;} __tmp; /* 8 字节临时空间，拼 16:32 远跳转指针：a=偏移，b 低 16 位=TSS 选择子 */ \
+__asm__("cmpl %%ecx,_current\n\t" /* ecx = task[n]，比较是否已是当前任务 */ \
+	"je 1f\n\t"                   /* 已是当前任务，直接跳过整个切换 */ \
+	"movw %%dx,%1\n\t"            /* dx = _TSS(n)，写进 __tmp.b 低 16 位 */ \
+	"xchgl %%ecx,_current\n\t"    /* 原子交换：_current ← task[n]，ecx ← 旧 current */ \
+	"ljmp %0\n\t"                 /* 远跳到 TSS 选择子 → CPU 硬件任务切换 */ \
+	"cmpl %%ecx,_last_task_used_math\n\t" /* 本任务被重新切回时，ecx 就是本任务自身指针，检查它是否最近用过 FPU */ \
+	"jne 1f\n\t"                  /* 不是则跳过 */ \
+	"clts\n\t"                    /* 是则清 CR0.TS：FPU 里仍是自己的状态，无需 #NM 保存/恢复 */ \
 	"1:" \
-	::"m" (*&__tmp.a),"m" (*&__tmp.b), \
-	"d" (_TSS(n)),"c" ((long) task[n])); \
+	::"m" (*&__tmp.a),"m" (*&__tmp.b), /* %0=__tmp.a（偏移），%1=__tmp.b（选择子） */ \
+	  "d" (_TSS(n)),"c" ((long) task[n])); /* dx=TSS 选择子，ecx=task[n] */ \
 }
 
 #define PAGE_ALIGN(n) (((n)+0xfff)&0xfffff000)

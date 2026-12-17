@@ -20,6 +20,8 @@
  * won't be any messing with the stack from main(), but we define
  * some others too.
  */
+
+// 定义了 fork、pause、setup、sync 四个系统调用函数，仅供初始化阶段使用
 static inline _syscall0(int,fork)
 static inline _syscall0(int,pause)
 static inline _syscall1(int,setup,void *,BIOS)
@@ -167,8 +169,8 @@ void main(void)		/* This really IS void, no error here. */
 	// 此处才开中断，之前都处于关中断状态
 	sti();
 	move_to_user_mode();
-	if (!fork()) {		/* we count on this going ok */
-		init();
+	if (!fork()) {		/* we count on this going ok */	// 子进程返回值为 0，父进程返回值为子进程 pid
+		init();	// 只有子进程才会执行 init()
 	}
 /*
  *   NOTE!!   For any other task 'pause()' would mean we have to get a

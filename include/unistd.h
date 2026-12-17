@@ -130,6 +130,7 @@
 #define __NR_setreuid	70
 #define __NR_setregid	71
 
+// 通过 int 0x80 中断陷入内核进行系统调用
 #define _syscall0(type,name) \
 type name(void) \
 { \

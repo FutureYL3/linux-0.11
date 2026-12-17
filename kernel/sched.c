@@ -108,12 +108,15 @@ void schedule(void)
 
 /* check alarm, wake up any interruptible tasks that have got a signal */
 
+	// 遍历 task[63]..task[1]（不含 task[0]）
 	for(p = &LAST_TASK ; p > &FIRST_TASK ; --p)
 		if (*p) {
+			// 闹钟到点：置 SIGALRM 信号位，清 alarm
 			if ((*p)->alarm && (*p)->alarm < jiffies) {
 					(*p)->signal |= (1<<(SIGALRM-1));
 					(*p)->alarm = 0;
 				}
+			// 有未阻塞的待处理信号，且处于可中断睡眠 → 唤醒为可运行
 			if (((*p)->signal & ~(_BLOCKABLE & (*p)->blocked)) &&
 			(*p)->state==TASK_INTERRUPTIBLE)
 				(*p)->state=TASK_RUNNING;
@@ -123,28 +126,31 @@ void schedule(void)
 
 	while (1) {
 		c = -1;
-		next = 0;
+		next = 0;            // 没有可运行任务时默认选 task[0]（idle 任务）
 		i = NR_TASKS;
 		p = &task[NR_TASKS];
+		// 从 task[63] 往回扫到 task[1]，挑 state==RUNNING 且 counter 最大的
 		while (--i) {
 			if (!*--p)
 				continue;
 			if ((*p)->state == TASK_RUNNING && (*p)->counter > c)
 				c = (*p)->counter, next = i;
 		}
+		// 找到 c>0 的可运行任务，或没有任何 RUNNING 任务（c 仍为 -1，next=0）→ 结束
 		if (c) break;
+		// 所有可运行任务的 counter 都耗光了：按 旧值/2 + 优先级 重新分配时间片
 		for(p = &LAST_TASK ; p > &FIRST_TASK ; --p)
 			if (*p)
 				(*p)->counter = ((*p)->counter >> 1) +
 						(*p)->priority;
 	}
-	switch_to(next);
+	switch_to(next);         // 硬件任务切换（经 TSS）到选中的任务
 }
 
 int sys_pause(void)
 {
-	current->state = TASK_INTERRUPTIBLE;
-	schedule();
+	current->state = TASK_INTERRUPTIBLE;	// 当前任务进入可中断睡眠
+	schedule();	// 让出 CPU，重新调度
 	return 0;
 }
 

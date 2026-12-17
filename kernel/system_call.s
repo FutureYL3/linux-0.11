@@ -74,50 +74,63 @@ bad_sys_call:
 	iret
 .align 2
 reschedule:
-	pushl $ret_from_sys_call
+	pushl $ret_from_sys_call # 给 _schedule 准备一条返回到 ret_from_sys_call 的返回地址
 	jmp _schedule
 .align 2
+/*
+ * int 0x80 进入 system_call 这个中断 handler 之前，硬件自动做了如下内容：
+ * 1. 用 eax=2 作向量查 IDT[0x80] 相应的描述符
+ * 2. 门描述符里 DPL=3、P=1，允许 CPL=3 来触发，于是判定这个中断是允许的
+ * 3. 门描述符里的段选择子指向内核代码段，需要切栈
+ * 4. 经 TR 找到当前 TSS，取 ss0:esp0 换成内核栈
+ * 5. 在内核栈上压入 ss, esp, eflags, cs, eip，保存部分用户态寄存器上下文
+ * 6. CS←0x08, EIP←system_call，下一条指令调到 system_call
+ */
 _system_call:
-	cmpl $nr_system_calls-1,%eax
+	cmpl $nr_system_calls-1,%eax # 检查调用号合法
 	ja bad_sys_call
-	push %ds
+	push %ds		# 继续保存硬件未自动保存的用户态寄存器上下文，一直到 ebx 结束
 	push %es
 	push %fs
 	pushl %edx
 	pushl %ecx		# push %ebx,%ecx,%edx as parameters
 	pushl %ebx		# to the system call
-	movl $0x10,%edx		# set up ds,es to kernel space
+	movl $0x10,%edx		# set up ds,es to kernel space，设置 ds、es 为内核数据段选择子
 	mov %dx,%ds
 	mov %dx,%es
-	movl $0x17,%edx		# fs points to local data space
+	movl $0x17,%edx		# fs points to local data space，设置 fs 为用户数据段选择子
 	mov %dx,%fs
-	call _sys_call_table(,%eax,4)
-	pushl %eax
+	call _sys_call_table(,%eax,4)	# 调用具体的系统调用函数
+	pushl %eax			    # 系统调用返回，保存系统调用返回值
 	movl _current,%eax
-	cmpl $0,state(%eax)		# state
+	cmpl $0,state(%eax)		# state，当前任务状态不是 RUNNING？
 	jne reschedule
-	cmpl $0,counter(%eax)		# counter
+	cmpl $0,counter(%eax)		# counter，时间片用完？
 	je reschedule
 ret_from_sys_call:
-	movl _current,%eax		# task[0] cannot have signals
-	cmpl _task,%eax
-	je 3f
-	cmpw $0x0f,CS(%esp)		# was old code segment supervisor ?
-	jne 3f
-	cmpw $0x17,OLDSS(%esp)		# was stack segment = 0x17 ?
-	jne 3f
-	movl signal(%eax),%ebx
-	movl blocked(%eax),%ecx
-	notl %ecx
-	andl %ebx,%ecx
-	bsfl %ecx,%ecx
-	je 3f
-	btrl %ecx,%ebx
-	movl %ebx,signal(%eax)
-	incl %ecx
-	pushl %ecx
-	call _do_signal
-	popl %eax
+	movl _current,%eax		# task[0] cannot have signals 	# 当前任务
+	cmpl _task,%eax											# 是任务 0 吗
+	je 3f													# 是就跳过（task[0] 不能有信号）
+
+	cmpw $0x0f,CS(%esp)		# was old code segment supervisor ?	# iret 帧里的 CS 是 0x0f？
+	jne 3f														# 不是用户态上下文就跳过
+	cmpw $0x17,OLDSS(%esp)		# was stack segment = 0x17 ?	# 旧 SS 是 0x17？
+	jne 3f														# 不是用户栈也跳过
+
+	movl signal(%eax),%ebx		# 待处理信号位图
+	movl blocked(%eax),%ecx		# 被阻塞的信号位图
+	notl %ecx					# 取反
+	andl %ebx,%ecx				# 到“未被阻塞且待处理”的信号
+	bsfl %ecx,%ecx				# 找最低位的 1（最优先的信号）
+	je 3f						# 没有则跳过
+
+	btrl %ecx,%ebx				# 清除这一位
+	movl %ebx,signal(%eax)		# 写回信号位图
+	incl %ecx					# 位号从 0 开始 → 信号号从 1 开始
+	pushl %ecx					# 把信号号作为参数
+	call _do_signal				# 处理信号
+	popl %eax					# 清理参数
+	# 恢复用户态上下文
 3:	popl %eax
 	popl %ebx
 	popl %ecx
@@ -125,6 +138,14 @@ ret_from_sys_call:
 	pop %fs
 	pop %es
 	pop %ds
+	/* 
+	 * iret 执行后，CPU 硬件自动做：
+	 * 1. 从当前栈顶弹出 EIP、CS、EFLAGS
+	 * 2. 如果弹出的 CS 的 RPL 比当前 CPL 更大，也就是要回到更低特权级（这里是 0→3），就还需要继续弹出 ESP、SS
+	 * 3. 权限检查：校验新的 CS/SS 选择子、对应描述符的 DPL/权限，若非法触发 #GP
+	 * 4. 由于是降低特权级（回到用户态），不需要换栈，直接用弹出来的用户 SS:ESP
+	 * 5. CS 的影子缓存、SS 的影子缓存按新选择子重新装载（0x0F 用户代码段、0x17 用户数据段）
+	 */
 	iret
 
 .align 2
@@ -206,16 +227,16 @@ _sys_execve:
 
 .align 2
 _sys_fork:
-	call _find_empty_process
-	testl %eax,%eax
+	call _find_empty_process	# 找到空闲的 task[] 槽位，得到 last_pid 和 nr
+	testl %eax,%eax				# 检查 eax 是否为负，是则直接 ret
 	js 1f
-	push %gs
+	push %gs					# 补齐 copy_process 的剩下 5 个参数，gs、esi、edi、ebp、eax
 	pushl %esi
 	pushl %edi
 	pushl %ebp
 	pushl %eax
 	call _copy_process
-	addl $20,%esp
+	addl $20,%esp 				# 清理 _sys_fork 为 call _copy_process 压的 5 个参数，准备返回 _sys_call_table
 1:	ret
 
 _hd_interrupt:

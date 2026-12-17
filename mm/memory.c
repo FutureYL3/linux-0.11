@@ -39,10 +39,21 @@ static inline volatile void oom(void)
 #define invalidate() \
 __asm__("movl %%eax,%%cr3"::"a" (0))
 
+/*
+ * 内核内存布局：
+ * 0x000000 ┬ 内核镜像（代码/数据/页表）
+ * 0x0A0000 ┼ 640KB~1MB 保留（显存/ROM）
+ * 0x100000 ┼─────────────── 1MB（mem_map[0] 起点）
+ *          │ 磁盘缓冲区（buffer_memory_end 之前，USED）
+ *          │                    ← buffer_memory_end (1/2/4MB)
+ *          │ 主内存：mem_map 标 0 的空闲页
+ * memory_end ┴ ← 1MB + EXT_MEM_K（≤16MB）
+ */
+
 /* these are not to be changed without changing head.s etc */
-#define LOW_MEM 0x100000
-#define PAGING_MEMORY (15*1024*1024)
-#define PAGING_PAGES (PAGING_MEMORY>>12)
+#define LOW_MEM 0x100000					// 1MB
+#define PAGING_MEMORY (15*1024*1024)		// 15MB
+#define PAGING_PAGES (PAGING_MEMORY>>12)	// 3840 项
 #define MAP_NR(addr) (((addr)-LOW_MEM)>>12)
 #define USED 100
 
@@ -147,6 +158,12 @@ int free_page_tables(unsigned long from,unsigned long size)
  * 1 Mb-range, so the pages can be shared with the kernel. Thus the
  * special case for nr=xxxx.
  */
+
+ /*
+  * 把线性地址区间 [from, from+size) 的页表复制到 [to, ...)，但不复制页内容，
+  * 而是让父子共享同一批物理页，并把父、子双方的 PTE 都置为只读（写时复制）。
+  * 只在 fork() 的 copy_mem 里被调用。
+  */
 int copy_page_tables(unsigned long from,unsigned long to,long size)
 {
 	unsigned long * from_page_table;
@@ -155,35 +172,49 @@ int copy_page_tables(unsigned long from,unsigned long to,long size)
 	unsigned long * from_dir, * to_dir;
 	unsigned long nr;
 
-	if ((from&0x3fffff) || (to&0x3fffff))
+	if ((from&0x3fffff) || (to&0x3fffff))	// 两个地址必须 4MB 对齐
 		panic("copy_page_tables called with wrong alignment");
+	/* 把内存地址先右移 20 位再去掉低两位，得到内存地址对应的页目录项的字节偏移 */
+	// 因为页目录存在物理地址 0，所以得到的这个字节偏移就是页目录项在内存中的地址，可以直接当做指针用
 	from_dir = (unsigned long *) ((from>>20) & 0xffc); /* _pg_dir = 0 */
 	to_dir = (unsigned long *) ((to>>20) & 0xffc);
-	size = ((unsigned) (size+0x3fffff)) >> 22;
+	// 算需要多少个页目录项（每个页目录项对应 4MB 内存），向上取整
+	size = ((unsigned) (size+0x3fffff)) >> 22;	// 加上 22 位全 1 再右移 22 位 -> 以 22 位全 1（4MB）为除数向上取整
+	// 外层循环，遍历每个 PDE，一个管 4MB
 	for( ; size-->0 ; from_dir++,to_dir++) {
-		if (1 & *to_dir)
+		if (1 & *to_dir)		// 子进程对应位置的 PDE 的 bit0 位 1（已存在），则报错
 			panic("copy_page_tables: already exist");
-		if (!(1 & *from_dir))
+		if (!(1 & *from_dir))	// 父进程对应位置的 PDE 的 bit0 位 0（不存在），则跳过
 			continue;
+		// 拿 PDE 指向的页表的页帧地址（页表也存在页里）
 		from_page_table = (unsigned long *) (0xfffff000 & *from_dir);
+		// 拿一页空闲页来存放子进程的页表
 		if (!(to_page_table = (unsigned long *) get_free_page()))
 			return -1;	/* Out of memory, see freeing */
+		// 子进程的 PDE 指向刚分配的子进程的页表，且置为存在（bit0=1）、只读（bit1=0）、用户态可访问（bit2=1）
 		*to_dir = ((unsigned long) to_page_table) | 7;
+		// 当 from == 0 时，也就是要复制任务 0 的页表时，只复制前 0xA0 = 160 个 PTE，覆盖 640KB
+		// 原因是任务 0 的“用户空间”就是低端 640KB 的内核区，没必要把 4MB 全扫一遍
+		// 对于其他任务，复制 1024 个 PTE，覆盖 4MB
 		nr = (from==0)?0xA0:1024;
+		// 内层循环，遍历每个 PDE 对应的页表的每个 PTE，一个管 4KB
 		for ( ; nr-- > 0 ; from_page_table++,to_page_table++) {
 			this_page = *from_page_table;
-			if (!(1 & this_page))
+			if (!(1 & this_page))	// 如果这一页在父进程页表里不存在，则跳过
 				continue;
-			this_page &= ~2;
-			*to_page_table = this_page;
-			if (this_page > LOW_MEM) {
-				*from_page_table = this_page;
-				this_page -= LOW_MEM;
-				this_page >>= 12;
-				mem_map[this_page]++;
+			this_page &= ~2;		//  把该 PTE 的 R/W 位（bit1）清零，使该页变为只读
+			*to_page_table = this_page;	// 安装 PTE
+			if (this_page > LOW_MEM) { 	// 只处理 1MB 以上的页（低于 1MB 的内核页永远共享，不参与 COW）
+				*from_page_table = this_page; // 让父进程的 PTE 也变为只读
+				this_page -= LOW_MEM; 	// 减 1MB，对齐 mem_map 的起点
+				this_page >>= 12;		// 除以 4KB，得页帧号（低 12 位标志被移掉）
+				mem_map[this_page]++;	// 该物理页多了一个使用者
 			}
 		}
 	}
+	// invalidate() 展开后就是 movl $0, %cr3。
+	// 由于 CR3 始终是 0，这次重新装载不会改变页目录，但会让 CPU 清空 TLB 中缓存的所有页表项翻译。
+	// 这么做是因为刚刚改过了页表，父进程和子进程的页表都变了，原来的 TLB 缓存已经过期了。
 	invalidate();
 	return 0;
 }
