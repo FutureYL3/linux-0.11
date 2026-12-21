@@ -128,6 +128,7 @@ void check_disk_change(int dev)
 #define _hashfn(dev,block) (((unsigned)(dev^block))%NR_HASH)
 #define hash(dev,block) hash_table[_hashfn(dev,block)]
 
+/* 从哈希表和 free_list 中移除 bh */
 static inline void remove_from_queues(struct buffer_head * bh)
 {
 /* remove from hash-queue */
@@ -163,6 +164,7 @@ static inline void insert_into_queues(struct buffer_head * bh)
 	bh->b_next->b_prev = bh;
 }
 
+/* 在哈希表中查找指定设备和块号对应的 buffer，找不到则返回 NULL */
 static struct buffer_head * find_buffer(int dev, int block)
 {		
 	struct buffer_head * tmp;
@@ -180,18 +182,22 @@ static struct buffer_head * find_buffer(int dev, int block)
  * will force it bad). This shouldn't really happen currently, but
  * the code is ready.
  */
+
+ /* 从哈希表中查找指定设备和块号对应的 buffer，找不到则返回 NULL */
 struct buffer_head * get_hash_table(int dev, int block)
 {
 	struct buffer_head * bh;
 
 	for (;;) {
+		// 试图在哈希表里找到指定设备和块号对应的缓冲区
 		if (!(bh=find_buffer(dev,block)))
-			return NULL;
-		bh->b_count++;
-		wait_on_buffer(bh);
+			return NULL;	// 没找到就返回 NULL
+		bh->b_count++;	// 找到就先把引用计数加 1，防止被回收
+		wait_on_buffer(bh);	// 睡眠等待缓冲区的磁盘 IO 完成（如果正在读写的话）
+		// 睡眠醒来之后，检查缓冲区是否仍然是我们想要的那个（可能在睡眠期间被其他进程修改了）
 		if (bh->b_dev == dev && bh->b_blocknr == block)
-			return bh;
-		bh->b_count--;
+			return bh;	// 是我们想要的那个就返回
+		bh->b_count--;	// 不是我们想要的那个就把引用计数减 1，然后继续循环找
 	}
 }
 
@@ -202,50 +208,93 @@ struct buffer_head * get_hash_table(int dev, int block)
  *
  * The algoritm is changed: hopefully better, and an elusive bug removed.
  */
+
+/*
+ * BADNESS(bh) 计算一个缓冲区的“代价分”，用来在空闲链表里挑一个最合适的块来回收复用
+ * 代价分 = (脏块 * 2) + 锁定，脏块权重比锁定高
+ * 可能值 0~3，越小越好：
+ * - 0：干净且未锁 → 直接可用（getblk 里找到 BADNESS==0 就 break）
+ * - 1：干净但锁着
+ * - 2：脏但没锁
+ * - 3：又脏又锁
+ */
 #define BADNESS(bh) (((bh)->b_dirt<<1)+(bh)->b_lock)
+/*
+ * getblk(dev, block)
+ *
+ * 取得指定设备指定块的缓冲区（buffer_head），保证返回的 bh 已被引用（b_count >= 1）。
+ * 流程分两路：
+ *
+ * 1. 命中缓存：get_hash_table 按 (dev, block) 查哈希表，找到就直接返回（b_count 已 ++）。
+ * 2. 未命中：遍历 free_list 循环链表，从 b_count==0 的项里挑 BADNESS 最小（最干净、
+ *    最不忙）的一块来回收复用：
+ *      - 先 wait_on_buffer，等它身上在途的 I/O 完成
+ *      - 若它脏（b_dirt），sync_dev 写回磁盘再等一次
+ *      - 期间可能被别人抢走（b_count 变了）或别人已经缓存了同一块（find_buffer 命中），
+ *        则 goto repeat 重来
+ *      - 都通过后，设为 b_count=1、b_dirt=0、b_uptodate=0
+ *      - remove_from_queues → 改 b_dev/b_blocknr → insert_into_queues，
+ *        即从旧哈希桶摘掉、挂到新哈希桶，并挪到 free_list 末尾
+ *
+ * 没找到可复用的（全部有引用计数）就 sleep_on(&buffer_wait) 睡等，醒来重来。
+ * 注意本函数返回的缓冲区内容未必有效（b_uptodate 可能为 0），由调用者（如 bread）
+ * 决定是否发 READ；用完后必须 brelse。
+ */
 struct buffer_head * getblk(int dev,int block)
 {
 	struct buffer_head * tmp, * bh;
 
 repeat:
-	if (bh = get_hash_table(dev,block))
-		return bh;
+	if (bh = get_hash_table(dev,block))	
+		return bh;	// buffer 区里找到了我们想要的 buffer，直接返回
+	// 如果 buffer 区里没有，我们就要挑一个 buffer 出来装我们要的 block
 	tmp = free_list;
 	do {
 		if (tmp->b_count)
-			continue;
-		if (!bh || BADNESS(tmp)<BADNESS(bh)) {
+			continue;		// 这个 buffer 有引用计数，不能拿来用，跳过
+		if (!bh || BADNESS(tmp)<BADNESS(bh)) {	// 要么 bh 为 NULL，要么下一个 bh 比当前的 bh 更适合拿来用
 			bh = tmp;
-			if (!BADNESS(tmp))
+			if (!BADNESS(tmp))	// 找到的这个 bh 的 badness 为 0，非常合适，就选它了，直接 break
 				break;
 		}
 /* and repeat until we find something good */
-	} while ((tmp = tmp->b_next_free) != free_list);
+	} while ((tmp = tmp->b_next_free) != free_list);	// 遍历 free_list 这个循环链表直到转完一圈
+	// 找了一圈 free_list 都没找到合适的，就先睡眠等待吧
 	if (!bh) {
 		sleep_on(&buffer_wait);
+		// 醒了，再重复去找
 		goto repeat;
 	}
+	// 先等这个 buffer 的正在进行的硬盘 IO 完成（如果有的话）
 	wait_on_buffer(bh);
+	// 醒来之后，如果这个 buffer 在硬盘 IO 期间被别人用了（引用计数增加），则重新找
 	if (bh->b_count)
 		goto repeat;
-	while (bh->b_dirt) {
-		sync_dev(bh->b_dev);
-		wait_on_buffer(bh);
+	// 没被别人用，则进一步检查这个 buffer
+	while (bh->b_dirt) {	// 如果是脏块，则先写回磁盘
+		sync_dev(bh->b_dev);	// 写回
+		wait_on_buffer(bh);			// 等待写回
+		// 写回醒来后发现，有人用了这个 buffer，则重新找
 		if (bh->b_count)
 			goto repeat;
 	}
 /* NOTE!! While we slept waiting for this block, somebody else might */
 /* already have added "this" block to the cache. check it */
+	// 睡眠等待写回时可能有人已经用了这个 buffer 了，再检查一遍
 	if (find_buffer(dev,block))
 		goto repeat;
 /* OK, FINALLY we know that this buffer is the only one of it's kind, */
 /* and that it's unused (b_count=0), unlocked (b_lock=0), and clean */
-	bh->b_count=1;
-	bh->b_dirt=0;
-	bh->b_uptodate=0;
+	// 终于，找到了一个无引用计数、没进行硬盘 IO 的 buffer，设置其元数据
+	bh->b_count=1;		// 目前只有当前进程在用
+	bh->b_dirt=0;		// 不是脏块
+	bh->b_uptodate=0;	// 无有效数据
+	// 必须先按旧的 (b_dev, b_blocknr) 把 bh 从旧哈希桶摘掉，才能改 b_dev 和 b_blocknr
+	// 否则旧桶链头仍指向 bh，但用新键已算不到旧桶，残留幽灵项会把哈希链搞坏
 	remove_from_queues(bh);
 	bh->b_dev=dev;
 	bh->b_blocknr=block;
+	// 用新的键挂进新哈希桶，并重新插到 free_list 末尾
 	insert_into_queues(bh);
 	return bh;
 }
@@ -264,20 +313,27 @@ void brelse(struct buffer_head * buf)
  * bread() reads a specified block and returns the buffer that contains
  * it. It returns NULL if the block was unreadable.
  */
+
+/* 读取指定设备的指定块并返回其缓冲区，块大小为 1024 字节，函数返回的 buffer_head 中保存着该块的数据 */
 struct buffer_head * bread(int dev,int block)
 {
 	struct buffer_head * bh;
 
+	// 找到一个可用的 buffer
 	if (!(bh=getblk(dev,block)))
 		panic("bread: getblk returned NULL\n");
+	// 如果 buffer 里的数据有效，直接返回（缓存命中）
 	if (bh->b_uptodate)
 		return bh;
+	// buffer 里数据无效，从硬盘里读对应的 block 到 buffer 里
 	ll_rw_block(READ,bh);
+	// 等待硬盘 IO
 	wait_on_buffer(bh);
+	// 成功读到数据，返回 bh
 	if (bh->b_uptodate)
 		return bh;
-	brelse(bh);
-	return NULL;
+	brelse(bh);	// 读取失败，不重试，直接释放 bh
+	return NULL;	// 返回 NULL
 }
 
 #define COPYBLK(from,to) \

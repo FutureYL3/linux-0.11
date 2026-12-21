@@ -39,6 +39,16 @@ struct blk_dev_struct blk_dev[NR_BLK_DEV] = {
 	{ NULL, NULL }		/* dev lp */
 };
 
+/*
+ * lock_buffer(bh)
+ *
+ * 给缓冲区加上 I/O 锁（b_lock=1），保护“这段时间内 bh 正在参与磁盘 I/O”这一状态：
+ *   1. cli 关中断，避免检查与设置之间被中断打断
+ *   2. 若 b_lock 已为 1（别人正在 I/O），sleep_on 睡到 unlock_buffer 里 wake_up 唤醒
+ *   3. 否则置 b_lock=1，sti 开中断返回
+ * 与之配对的是 unlock_buffer：清 b_lock 并唤醒等待者。
+ * 注意：它只是 I/O 互斥，并不阻止持有者直接读写 b_data（那只靠 b_count 逻辑引用）。
+ */
 static inline void lock_buffer(struct buffer_head * bh)
 {
 	cli();
@@ -67,19 +77,25 @@ static void add_request(struct blk_dev_struct * dev, struct request * req)
 
 	req->next = NULL;
 	cli();
+	// 请求不一定来自文件系统的 buffer：换页等请求没有 buffer_head，bh 为 NULL
+	//（这类请求用 req->waiting 等待完成，见 blk.h 的 struct request 注释），
+	// 所以要先判空，否则解引用会空指针崩溃
 	if (req->bh)
 		req->bh->b_dirt = 0;
-	if (!(tmp = dev->current_request)) {
-		dev->current_request = req;
+	if (!(tmp = dev->current_request)) { 	// 设备当前空闲
+		dev->current_request = req;			// 直接成为链表头
 		sti();
-		(dev->request_fn)();
+		(dev->request_fn)();				// 立刻叫驱动干活
 		return;
 	}
+	// 否则按 IN_ORDER 找到插入位置
+	// IN_ORDER 顺序：“读优先于写 → 设备号小的优先 → 扇区号小的优先”
 	for ( ; tmp->next ; tmp=tmp->next)
 		if ((IN_ORDER(tmp,req) ||
 		    !IN_ORDER(tmp,tmp->next)) &&
 		    IN_ORDER(req,tmp->next))
 			break;
+	// 插入 tmp 之后
 	req->next=tmp->next;
 	tmp->next=req;
 	sti();
@@ -92,17 +108,26 @@ static void make_request(int major,int rw, struct buffer_head * bh)
 
 /* WRITEA/READA is special case - it is not really needed, so if the */
 /* buffer is locked, we just forget about it, else it's a normal read */
+	// 预读(READA)/预写(WRITEA)是“顺手做、可有可无”的请求：
+	// 记录到 rw_ahead 标志里（后面请求队列满了时也据此直接放弃、不睡眠等待）
 	if (rw_ahead = (rw == READA || rw == WRITEA)) {
-		if (bh->b_lock)
+		if (bh->b_lock)		// 这块正在 I/O，懒得等，直接放弃这次预读/预写
 			return;
-		if (rw == READA)
+		if (rw == READA)	// 否则降级成普通 READ / WRITE 走正常流程
 			rw = READ;
 		else
 			rw = WRITE;
 	}
+	// 参数非法校验
 	if (rw!=READ && rw!=WRITE)
 		panic("Bad block dev command, must be R/W/RA/WA");
+	// 上锁 buffer
 	lock_buffer(bh);
+	// 写一个不是脏块的 block 或者读一个有有效数据的 block 没意义，直接解锁返回
+	// 注意：这里只看 b_uptodate 而不看 b_dirt。一个被改过（b_dirt=1）的 buffer 仍是
+	// b_uptodate=1，因此对它发 READ 会被这里直接跳过、不会从磁盘重读——也就是说，
+	// 修改过的 buffer 无法用“重新读盘”的办法丢弃修改，只能靠写回或清零 b_uptodate
+	//（如 invalidate_buffers 那样）来作废。
 	if ((rw == WRITE && !bh->b_dirt) || (rw == READ && bh->b_uptodate)) {
 		unlock_buffer(bh);
 		return;
@@ -113,39 +138,42 @@ repeat:
  * of the requests are only for reads.
  */
 	if (rw == READ)
-		req = request+NR_REQUEST;
+		req = request+NR_REQUEST;			// 读请求，则从请求数组末尾找空闲位
 	else
-		req = request+((NR_REQUEST*2)/3);
+		req = request+((NR_REQUEST*2)/3);	// 写请求，则从请求数组后 2/3 开始找空闲位
 /* find an empty request */
-	while (--req >= request)
-		if (req->dev<0)
+	while (--req >= request)	// 从后往前找
+		if (req->dev<0)			// 找到空闲的请求槽位（dev = -1 < 0）
 			break;
 /* if none found, sleep on new requests: check for rw_ahead */
-	if (req < request) {
-		if (rw_ahead) {
+	if (req < request) {	// 没找到
+		if (rw_ahead) {		// 请求是预读写，直接不干返回
 			unlock_buffer(bh);
 			return;
 		}
-		sleep_on(&wait_for_request);
-		goto repeat;
+		sleep_on(&wait_for_request);	// 否则睡眠等
+		goto repeat;					// 醒来重新找空闲位
 	}
 /* fill up the request-info, and add it to the queue */
+	// 填充好请求的元信息
 	req->dev = bh->b_dev;
 	req->cmd = rw;
 	req->errors=0;
-	req->sector = bh->b_blocknr<<1;
-	req->nr_sectors = 2;
+	req->sector = bh->b_blocknr<<1;	// 一个扇区 512B，一个块 1024B
+	req->nr_sectors = 2;			// 读两个扇区，即一个块
 	req->buffer = bh->b_data;
 	req->waiting = NULL;
 	req->bh = bh;
 	req->next = NULL;
+	// 把请求挂到该设备的请求队列上。major+blk_dev 是指针运算，等价于 &blk_dev[major]，
+	// 即第 major 个设备的控制块（里面有它的 request_fn 和 current_request 链表头）。
 	add_request(major+blk_dev,req);
 }
 
 void ll_rw_block(int rw, struct buffer_head * bh)
 {
 	unsigned int major;
-
+	// 如果设备号的 MAJOR 不在范围内，或者设备的请求函数没有注册，则报错
 	if ((major=MAJOR(bh->b_dev)) >= NR_BLK_DEV ||
 	!(blk_dev[major].request_fn)) {
 		printk("Trying to read nonexistent block-device\n\r");

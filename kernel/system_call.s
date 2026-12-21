@@ -79,18 +79,18 @@ reschedule:
 .align 2
 /*
  * int 0x80 进入 system_call 这个中断 handler 之前，硬件自动做了如下内容：
- * 1. 用 eax=2 作向量查 IDT[0x80] 相应的描述符
+ * 1. 用 eax 作向量查 IDT[0x80] 相应的描述符
  * 2. 门描述符里 DPL=3、P=1，允许 CPL=3 来触发，于是判定这个中断是允许的
  * 3. 门描述符里的段选择子指向内核代码段，需要切栈
  * 4. 经 TR 找到当前 TSS，取 ss0:esp0 换成内核栈
  * 5. 在内核栈上压入 ss, esp, eflags, cs, eip，保存部分用户态寄存器上下文
- * 6. CS←0x08, EIP←system_call，下一条指令调到 system_call
+ * 6. CS←0x08, EIP←system_call，下一条指令跳到 system_call
  */
 _system_call:
 	cmpl $nr_system_calls-1,%eax # 检查调用号合法
 	ja bad_sys_call
 	push %ds		# 继续保存硬件未自动保存的用户态寄存器上下文，一直到 ebx 结束
-	push %es
+	push %es		# 同时 %ebx,%ecx,%edx 作为系统调用的参数
 	push %fs
 	pushl %edx
 	pushl %ecx		# push %ebx,%ecx,%edx as parameters
@@ -239,29 +239,37 @@ _sys_fork:
 	addl $20,%esp 				# 清理 _sys_fork 为 call _copy_process 压的 5 个参数，准备返回 _sys_call_table
 1:	ret
 
+/*
+ * _hd_interrupt —— 硬盘中断入口（IRQ14，向量 0x2E，由 hd_init 用
+ * set_intr_gate(0x2E,&hd_interrupt) 注册）
+ *
+ * 硬盘控制器每完成一个扇区的传输（或一条命令）就发 IRQ14 进来。
+ * 这里只做“中转”：取出当前命令对应的回调函数 do_hd 并调用它
+ * （recal_intr / read_intr / write_intr，由 hd_out 在发命令时设置）。
+ */
 _hd_interrupt:
-	pushl %eax
+	pushl %eax			# 照例，保存上下文和参数
 	pushl %ecx
 	pushl %edx
 	push %ds
 	push %es
 	push %fs
-	movl $0x10,%eax
+	movl $0x10,%eax		# ds/es 切到内核数据段
 	mov %ax,%ds
 	mov %ax,%es
-	movl $0x17,%eax
+	movl $0x17,%eax		# fs 指向用户数据空间（约定）
 	mov %ax,%fs
 	movb $0x20,%al
-	outb %al,$0xA0		# EOI to interrupt controller #1
-	jmp 1f			# give port chance to breathe
+	outb %al,$0xA0		# 先给从片 8259 发 EOI（IRQ14 在从片上）
+	jmp 1f			# 稍作延迟，给端口喘息
 1:	jmp 1f
 1:	xorl %edx,%edx
-	xchgl _do_hd,%edx
+	xchgl _do_hd,%edx	# 取出 do_hd 的函数指针（并把它清 0）
 	testl %edx,%edx
 	jne 1f
-	movl $_unexpected_hd_interrupt,%edx
-1:	outb %al,$0x20
-	call *%edx		# "interesting" way of handling intr.
+	movl $_unexpected_hd_interrupt,%edx	# do_hd 为 NULL：意外中断，用兜底函数
+1:	outb %al,$0x20		# 再给主片 8259 发 EOI
+	call *%edx		# 调用回调函数（recal_intr/read_intr/write_intr）
 	pop %fs
 	pop %es
 	pop %ds
