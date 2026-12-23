@@ -80,16 +80,29 @@ struct buffer_head {
 	struct buffer_head * b_next_free;
 };
 
+/* 磁盘上的固定紧凑 inode 格式 */
 struct d_inode {
-	unsigned short i_mode;
-	unsigned short i_uid;
-	unsigned long i_size;
-	unsigned long i_time;
-	unsigned char i_gid;
-	unsigned char i_nlinks;
+	unsigned short i_mode;		// 文件类型/权限
+	unsigned short i_uid;		// 文件所属用户 uid
+	unsigned long i_size;		// 文件大小
+	unsigned long i_time;		// 修改时间
+	unsigned char i_gid;		// 文件所属用户组 gid
+	unsigned char i_nlinks;		// 链接数量
+	/*
+	 * 块索引（MINIX 文件系统）：在 inode 只有 32 字节的约束下，用
+	 * "直接 + 一级间接 + 二级间接" 来支持大文件：
+	 *   i_zone[0..6]  7 个直接块号，直接指向数据块
+	 *   i_zone[7]     一级间接：指向一个块，块内放 512 个 unsigned short 块号
+	 *                 （1024B / 2B = 512），覆盖 512 块
+	 *   i_zone[8]     二级间接：指向一个块（放 512 个块号），其中每项再指向一个
+	 *                 放 512 个块号的块，覆盖 512*512 = 262144 块
+	 * 最大块号 = 7 + 512 + 512*512 = 268231，单文件最大约 256MB。
+	 * 换算由 fs/inode.c 的 _bmap() 完成。
+	 */
 	unsigned short i_zone[9];
 };
 
+/* 内存中带引用计数/锁/缓存状态的运行时 inode 副本 */
 struct m_inode {
 	unsigned short i_mode;
 	unsigned short i_uid;
@@ -97,43 +110,49 @@ struct m_inode {
 	unsigned long i_mtime;
 	unsigned char i_gid;
 	unsigned char i_nlinks;
-	unsigned short i_zone[9];
+	unsigned short i_zone[9];		// 同 d_inode，见上：0..6 直接、7 一级间接、8 二级间接
 /* these are in memory also */
-	struct task_struct * i_wait;
-	unsigned long i_atime;
-	unsigned long i_ctime;
-	unsigned short i_dev;
-	unsigned short i_num;
-	unsigned short i_count;
-	unsigned char i_lock;
-	unsigned char i_dirt;
+	struct task_struct * i_wait;	// 等待者
+	unsigned long i_atime;			// 访问时间
+	unsigned long i_ctime;			// 创建时间
+	unsigned short i_dev;			// 所属设备号
+	unsigned short i_num;			// inode 号
+	unsigned short i_count;			// 引用计数
+	unsigned char i_lock;			// 上锁
+	unsigned char i_dirt;			// 脏
 	unsigned char i_pipe;
 	unsigned char i_mount;
 	unsigned char i_seek;
 	unsigned char i_update;
 };
 
+/* 打开的文件，进程由 fd 来索引这个结构体 */
 struct file {
-	unsigned short f_mode;
-	unsigned short f_flags;
-	unsigned short f_count;
-	struct m_inode * f_inode;
-	off_t f_pos;
+	unsigned short f_mode;		// 文件打开方式（只读、只写、读写）
+	unsigned short f_flags;		// O_APPEND 等标志
+	unsigned short f_count;		// 引用计数
+	struct m_inode * f_inode;	// 指向该文件的 m_inode 的指针
+	off_t f_pos;				// 当前读写位置
 };
 
+/* 
+ * 超级块是文件系统的“全局说明书”：它描述的是一整个文件系统的整体信息，并不针对某个文件
+ * 文件系统在磁盘上的整体布局就是由超级块推导出来的
+ * 这是内存里的超级块的结构体，附带了运行时信息
+ */
 struct super_block {
-	unsigned short s_ninodes;
-	unsigned short s_nzones;
-	unsigned short s_imap_blocks;
-	unsigned short s_zmap_blocks;
-	unsigned short s_firstdatazone;
-	unsigned short s_log_zone_size;
-	unsigned long s_max_size;
-	unsigned short s_magic;
+	unsigned short s_ninodes;			// 本文件系统共有多少 inode
+	unsigned short s_nzones;			// 共有多少数据块
+	unsigned short s_imap_blocks;		// inode 位图占几个块
+	unsigned short s_zmap_blocks;		// 数据块位图占几个块
+	unsigned short s_firstdatazone;		// 第一个数据块的编号
+	unsigned short s_log_zone_size;		// 块大小是 1KB 的 2^n 倍（0.11 里为 0）
+	unsigned long s_max_size;			// 单个文件最大能有多大
+	unsigned short s_magic;				// 魔数（0x137F），用来判断“这是不是一个有效的 MINIX 文件系统”
 /* These are only in memory */
-	struct buffer_head * s_imap[8];
-	struct buffer_head * s_zmap[8];
-	unsigned short s_dev;
+	struct buffer_head * s_imap[8];		// 位图块的 buffer_head 缓存
+	struct buffer_head * s_zmap[8];		// 位图块的 buffer_head 缓存
+	unsigned short s_dev;				// 这份超级块属于哪个设备
 	struct m_inode * s_isup;
 	struct m_inode * s_imount;
 	unsigned long s_time;
@@ -143,20 +162,30 @@ struct super_block {
 	unsigned char s_dirt;
 };
 
+/*
+ * 磁盘上的超级块格式（20 字节，位于文件系统第 1 块）
+ * 与 struct super_block 的前 8 个字段等价，read_super() 里用强制类型转换
+ * 把这 32 字节整体拷进内存中的 super_block，内存版本后面还有运行时字段
+ */
 struct d_super_block {
-	unsigned short s_ninodes;
-	unsigned short s_nzones;
-	unsigned short s_imap_blocks;
-	unsigned short s_zmap_blocks;
-	unsigned short s_firstdatazone;
-	unsigned short s_log_zone_size;
-	unsigned long s_max_size;
-	unsigned short s_magic;
+	unsigned short s_ninodes;		// 本文件系统共有多少 inode
+	unsigned short s_nzones;		// 共有多少数据块
+	unsigned short s_imap_blocks;	// inode 位图占几个块
+	unsigned short s_zmap_blocks;	// 数据块位图占几个块
+	unsigned short s_firstdatazone;	// 第一个数据块的编号
+	unsigned short s_log_zone_size;	// 块大小是 1KB 的 2^n 倍（0.11 里为 0）
+	unsigned long s_max_size;		// 单个文件最大能有多大
+	unsigned short s_magic;			// 魔数（0x137F），判断是否为有效的 MINIX 文件系统
 };
 
+/*
+ * 目录项：目录文件里的一条记录（磁盘格式，每项 16 字节，1 个块可放 64 项）
+ * 存的是 inode 号而不是指针：目录要落盘，而内存地址每次启动都不同；
+ * 用 inode 号后续经 inode 表（由超级块推算位置）找到真正的 d_inode。
+ */
 struct dir_entry {
-	unsigned short inode;
-	char name[NAME_LEN];
+	unsigned short inode;		// inode 号（1 ~ s_ninodes，MAX 65535）
+	char name[NAME_LEN];		// 文件名，NAME_LEN = 14
 };
 
 extern struct m_inode inode_table[NR_INODE];
