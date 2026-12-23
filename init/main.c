@@ -24,6 +24,7 @@
 // 定义了 fork、pause、setup、sync 四个系统调用函数，仅供初始化阶段使用
 static inline _syscall0(int,fork)
 static inline _syscall0(int,pause)
+// 读硬盘几何参数 → 确认硬盘数量 → 读分区表 → 挂载根文件系统（可选先装 ramdisk）。
 static inline _syscall1(int,setup,void *,BIOS)
 static inline _syscall0(int,sync)
 

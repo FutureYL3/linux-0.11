@@ -147,81 +147,95 @@ int create_block(struct m_inode * inode, int block)
 	return _bmap(inode,block,1);
 }
 		
+/*
+ * 释放对内存 inode 的一次引用（iget 的逆操作）。
+ * 普通情况只做 i_count--；当引用计数降到 0 时执行善后：
+ *   - 管道 inode：释放数据页
+ *   - 未关联设备的 inode：仅减计数
+ *   - 块设备 inode：先同步该设备的缓存
+ *   - 硬链接数为 0：truncate 释放数据块 + free_inode 释放磁盘 inode
+ *   - 脏 inode：write_inode 写回磁盘
+ * 计数归 0 后 inode 仍留在 inode_table 中作为缓存，供后续 iget 命中或 get_empty_inode 回收。
+ */
 void iput(struct m_inode * inode)
 {
 	if (!inode)
 		return;
-	wait_on_inode(inode);
+	wait_on_inode(inode);	// 若该 inode 正在被读写（i_lock），等解锁
 	if (!inode->i_count)
 		panic("iput: trying to free free inode");
-	if (inode->i_pipe) {
-		wake_up(&inode->i_wait);
-		if (--inode->i_count)
+	if (inode->i_pipe) {	// 管道 inode：纯内存，无对应磁盘 inode
+		wake_up(&inode->i_wait);	// 唤醒等待管道数据的读/写者
+		if (--inode->i_count)	// 还有另一端（读端或写端）引用，保留
 			return;
-		free_page(inode->i_size);
+		free_page(inode->i_size);	// 释放管道环形缓冲区所在的物理页
 		inode->i_count=0;
 		inode->i_dirt=0;
 		inode->i_pipe=0;
 		return;
 	}
-	if (!inode->i_dev) {
+	if (!inode->i_dev) {	// 未关联任何设备的 inode（如预留空槽）
 		inode->i_count--;
 		return;
 	}
-	if (S_ISBLK(inode->i_mode)) {
-		sync_dev(inode->i_zone[0]);
+	if (S_ISBLK(inode->i_mode)) {	// 块设备 inode：i_zone[0] 是设备号
+		sync_dev(inode->i_zone[0]);	// 先把该设备的脏 inode/buffer 写回磁盘
 		wait_on_inode(inode);
 	}
 repeat:
-	if (inode->i_count>1) {
+	if (inode->i_count>1) {	// 还有其他引用（pwd/root/filp/挂载点等），只减计数
 		inode->i_count--;
 		return;
 	}
-	if (!inode->i_nlinks) {
-		truncate(inode);
-		free_inode(inode);
+	if (!inode->i_nlinks) {	// 最后一个引用且已无目录项指向 → 删除文件
+		truncate(inode);	// 释放文件占用的数据块（清数据块位图）
+		free_inode(inode);	// 释放磁盘 inode（清 inode 位图并清空内存结构）
 		return;
 	}
-	if (inode->i_dirt) {
+	if (inode->i_dirt) {	// 有未写盘的修改，先写回
 		write_inode(inode);	/* we can sleep - so do again */
 		wait_on_inode(inode);
-		goto repeat;
+		goto repeat;	// 睡眠期间状态可能变化（如又被 iget 引用），重新判断
 	}
-	inode->i_count--;
+	inode->i_count--;	// 计数归 0，inode 仍留在缓存表里等待复用
 	return;
 }
 
+/* 
+ * 在内存 inode 表 inode_table[NR_INODE] 中分配一个空闲的 m_inode 槽位，
+ * 并把它初始化好返回给调用者。
+ */
 struct m_inode * get_empty_inode(void)
 {
 	struct m_inode * inode;
-	static struct m_inode * last_inode = inode_table;
+	static struct m_inode * last_inode = inode_table;	// 上次扫描到的位置，环形续扫，近似 LRU
 	int i;
 
 	do {
 		inode = NULL;
-		for (i = NR_INODE; i ; i--) {
+		for (i = NR_INODE; i ; i--) {	// 最多扫完整个 inode_table（32 项）
 			if (++last_inode >= inode_table + NR_INODE)
-				last_inode = inode_table;
-			if (!last_inode->i_count) {
+				last_inode = inode_table;	// 到末尾回绕到表头
+			if (!last_inode->i_count) {	// 引用计数为 0 的槽位才可复用
 				inode = last_inode;
-				if (!inode->i_dirt && !inode->i_lock)
+				if (!inode->i_dirt && !inode->i_lock)	// 优先选干净且未上锁的
 					break;
 			}
 		}
-		if (!inode) {
+		if (!inode) {	// 所有槽位都被引用，无空闲 inode
 			for (i=0 ; i<NR_INODE ; i++)
 				printk("%04x: %6d\t",inode_table[i].i_dev,
 					inode_table[i].i_num);
 			panic("No free inodes in mem");
 		}
-		wait_on_inode(inode);
-		while (inode->i_dirt) {
+		wait_on_inode(inode);	// 若该槽正在被读写（i_lock），等待解锁
+		while (inode->i_dirt) {	// 脏 inode 必须先写回磁盘，不能直接覆盖
 			write_inode(inode);
 			wait_on_inode(inode);
 		}
-	} while (inode->i_count);
-	memset(inode,0,sizeof(*inode));
-	inode->i_count = 1;
+	} while (inode->i_count);	// 等待期间可能被其他任务抢占，被抢则重新扫描
+	memset(inode,0,sizeof(*inode));	// 清零旧内容，作为空白槽位复用
+	inode->i_count = 1;	// 标记为已分配，防止并发调用者再次选中
 	return inode;
 }
 
@@ -250,44 +264,54 @@ struct m_inode * iget(int dev,int nr)
 	empty = get_empty_inode();
 	inode = inode_table;
 	while (inode < NR_INODE+inode_table) {
+		// 尝试在 inode 表缓存里找 dev 和 nr 对应的 inode 缓存
 		if (inode->i_dev != dev || inode->i_num != nr) {
 			inode++;
 			continue;
 		}
+		// 找到了，如果被上锁了（正在读或写），睡眠等待
 		wait_on_inode(inode);
+		// 醒来了，可能已经被别人复用或更改了，再次确认
 		if (inode->i_dev != dev || inode->i_num != nr) {
-			inode = inode_table;
+			inode = inode_table;	// 确实不能再用了，重新扫描
 			continue;
 		}
-		inode->i_count++;
+		inode->i_count++;	// 增加引用计数，不能被回收
+		// 若该 inode 是挂载点（i_mount=1），则要做“换乘”：
+		// 调用者想拿的是挂载点目录，但按 Unix 语义应返回被挂载文件系统的根 inode
 		if (inode->i_mount) {
 			int i;
 
+			// 反查超级块数组：哪个文件系统的 s_imount 指向这个挂载点 inode
 			for (i = 0 ; i<NR_SUPER ; i++)
 				if (super_block[i].s_imount==inode)
 					break;
 			if (i >= NR_SUPER) {
+				// 状态不一致：标了 i_mount 却找不到对应超级块
+				// 打印警告，归还预留空槽，把该 inode 当普通目录返回
 				printk("Mounted inode hasn't got sb\n");
 				if (empty)
 					iput(empty);
 				return inode;
 			}
-			iput(inode);
-			dev = super_block[i].s_dev;
-			nr = ROOT_INO;
-			inode = inode_table;
+			iput(inode);			// 归还刚拿到的挂载点 inode 引用
+			dev = super_block[i].s_dev;	// 设备切换为被挂载文件系统的设备
+			nr = ROOT_INO;			// inode 号切换为该文件系统的根 inode (1)
+			inode = inode_table;		// 回到表头，按新的 (dev, nr) 重新扫描
 			continue;
 		}
+		// 找到了缓存，把刚刚申请的空槽放回
 		if (empty)
 			iput(empty);
 		return inode;
 	}
+	// 并没有找到缓存，则要从磁盘上读
 	if (!empty)
-		return (NULL);
+		return (NULL);	// 没有槽位，返回 NULL 失败
 	inode=empty;
 	inode->i_dev = dev;
 	inode->i_num = nr;
-	read_inode(inode);
+	read_inode(inode);	// 从磁盘上读 inode
 	return inode;
 }
 
@@ -297,18 +321,21 @@ static void read_inode(struct m_inode * inode)
 	struct buffer_head * bh;
 	int block;
 
-	lock_inode(inode);
+	lock_inode(inode);	// 上锁
+	// 读这个 inode 对应设备的超级块
 	if (!(sb=get_super(inode->i_dev)))
 		panic("trying to read inode without dev");
 	block = 2 + sb->s_imap_blocks + sb->s_zmap_blocks +
-		(inode->i_num-1)/INODES_PER_BLOCK;
+		(inode->i_num-1)/INODES_PER_BLOCK;	// 算这个 inode 在第几个块上
+	// 把这个块读出来
 	if (!(bh=bread(inode->i_dev,block)))
 		panic("unable to read i-node block");
+	// 通过这个 inode 在块内的偏移来读出这个 inode
 	*(struct d_inode *)inode =
 		((struct d_inode *)bh->b_data)
 			[(inode->i_num-1)%INODES_PER_BLOCK];
-	brelse(bh);
-	unlock_inode(inode);
+	brelse(bh);			// 释放 buffer 引用计数
+	unlock_inode(inode);	// 释放锁
 }
 
 static void write_inode(struct m_inode * inode)

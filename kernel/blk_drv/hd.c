@@ -86,6 +86,9 @@ extern void hd_interrupt(void);
 extern void rd_load(void);
 
 /* This may be used only once, enforced by 'static int callable' */
+/* 
+ * 读硬盘几何参数 → 确认硬盘数量 → 读分区表 → 挂载根文件系统（可选先装 ramdisk）
+ */
 int sys_setup(void * BIOS)
 {
 	static int callable = 1;	// 防重复调用：该函数被设计为只使用一次

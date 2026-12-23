@@ -121,7 +121,7 @@ struct m_inode {
 	unsigned char i_lock;			// 上锁
 	unsigned char i_dirt;			// 脏
 	unsigned char i_pipe;
-	unsigned char i_mount;
+	unsigned char i_mount;			// 这个 inode 是否是挂载点目录
 	unsigned char i_seek;
 	unsigned char i_update;
 };
@@ -153,8 +153,9 @@ struct super_block {
 	struct buffer_head * s_imap[8];		// 位图块的 buffer_head 缓存
 	struct buffer_head * s_zmap[8];		// 位图块的 buffer_head 缓存
 	unsigned short s_dev;				// 这份超级块属于哪个设备
-	struct m_inode * s_isup;
-	struct m_inode * s_imount;
+	struct m_inode * s_isup;			// 这个超级块所代表的文件系统的根 inode，
+										// 也就是该设备上的 ROOT_INO = 1 号 inode
+	struct m_inode * s_imount;			// 挂载点 inode，即这个文件系统被挂载到父文件系统命名空间里的哪个目录上
 	unsigned long s_time;
 	struct task_struct * s_wait;
 	unsigned char s_lock;
@@ -165,7 +166,7 @@ struct super_block {
 /*
  * 磁盘上的超级块格式（20 字节，位于文件系统第 1 块）
  * 与 struct super_block 的前 8 个字段等价，read_super() 里用强制类型转换
- * 把这 32 字节整体拷进内存中的 super_block，内存版本后面还有运行时字段
+ * 把这 20 字节整体拷进内存中的 super_block，内存版本后面还有运行时字段
  */
 struct d_super_block {
 	unsigned short s_ninodes;		// 本文件系统共有多少 inode
@@ -188,9 +189,10 @@ struct dir_entry {
 	char name[NAME_LEN];		// 文件名，NAME_LEN = 14
 };
 
-extern struct m_inode inode_table[NR_INODE];
-extern struct file file_table[NR_FILE];
-extern struct super_block super_block[NR_SUPER];
+extern struct m_inode inode_table[NR_INODE];		// 内存 inode 缓存，全系统共享
+extern struct file file_table[NR_FILE];				// 全局打开文件表，全系统同时最多 64 个打开的 struct file。
+													// 槽满时 sys_open 返回 -EINVAL
+extern struct super_block super_block[NR_SUPER];	// 同时最多 8 个已挂载文件系统
 extern struct buffer_head * start_buffer;
 extern int nr_buffers;
 

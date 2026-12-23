@@ -300,6 +300,13 @@ static struct m_inode * dir_namei(const char * pathname,
  * Open, link etc use their own routines, but this is enough for things
  * like 'chmod' etc.
  */
+
+/*
+ * 通过路径名（用户态字符串）解析出目标文件的内存 inode。
+ * 成功返回 m_inode（i_count 已加 1，调用者用完须 iput），失败返回 NULL。
+ * 供 chmod/chown/stat/chdir/sys_mount 等“只查 inode”的场景使用；
+ * open 用的是 open_namei()，会额外处理 O_CREAT/O_TRUNC 等。
+ */
 struct m_inode * namei(const char * pathname)
 {
 	const char * basename;
@@ -308,23 +315,29 @@ struct m_inode * namei(const char * pathname)
 	struct buffer_head * bh;
 	struct dir_entry * de;
 
+	// 解析到最后一个目录，得到父目录 inode dir，
+	// 并通过 namelen/basename 返回路径最后一段的名字
 	if (!(dir = dir_namei(pathname,&namelen,&basename)))
 		return NULL;
+	// 路径以 '/' 结尾（如 "/usr/"、"/"）：最后一段为空，
+	// dir 本身就是目标，直接返回
 	if (!namelen)			/* special case: '/usr/' etc */
 		return dir;
+	// 在父目录里查找最后一段名字对应的目录项（内部逐项用 match() 比较）
 	bh = find_entry(&dir,basename,namelen,&de);
 	if (!bh) {
-		iput(dir);
+		iput(dir);		// 没找到：归还父目录引用
 		return NULL;
 	}
-	inr = de->inode;
-	dev = dir->i_dev;
-	brelse(bh);
-	iput(dir);
+	inr = de->inode;		// 目录项里记录的 inode 号
+	dev = dir->i_dev;		// 目标 inode 所在设备
+	brelse(bh);			// 归还目录数据块的 buffer 引用
+	iput(dir);			// 归还父目录 inode 引用
+	// 按 (dev, inr) 取得目标 inode（命中缓存或读盘；若为挂载点会重定向）
 	dir=iget(dev,inr);
 	if (dir) {
-		dir->i_atime=CURRENT_TIME;
-		dir->i_dirt=1;
+		dir->i_atime=CURRENT_TIME;	// 更新访问时间
+		dir->i_dirt=1;			// 标记需写回
 	}
 	return dir;
 }

@@ -1,9 +1,9 @@
 [
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/bitmap.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/bitmap.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -19,10 +19,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/block_dev.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/block_dev.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -38,10 +38,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/buffer.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/buffer.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -57,10 +57,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/char_dev.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/char_dev.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -76,10 +76,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/exec.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/exec.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -95,10 +95,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/fcntl.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/fcntl.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -114,10 +114,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/file_dev.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/file_dev.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -133,10 +133,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/file_table.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/file_table.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -152,10 +152,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/inode.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/inode.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -171,10 +171,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/ioctl.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/ioctl.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -190,10 +190,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/namei.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/namei.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -209,10 +209,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/open.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/open.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -228,10 +228,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/pipe.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/pipe.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -247,10 +247,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/read_write.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/read_write.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -266,10 +266,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/stat.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/stat.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -285,10 +285,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/super.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/super.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -304,10 +304,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/fs/truncate.c",
+    "directory": "/Users/yl/linux-0.11/fs",
+    "file": "/Users/yl/linux-0.11/fs/truncate.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -323,10 +323,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/init/main.c",
+    "directory": "/Users/yl/linux-0.11",
+    "file": "/Users/yl/linux-0.11/init/main.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -342,10 +342,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/blk_drv",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/blk_drv/floppy.c",
+    "directory": "/Users/yl/linux-0.11/kernel/blk_drv",
+    "file": "/Users/yl/linux-0.11/kernel/blk_drv/floppy.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -362,10 +362,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/blk_drv",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/blk_drv/hd.c",
+    "directory": "/Users/yl/linux-0.11/kernel/blk_drv",
+    "file": "/Users/yl/linux-0.11/kernel/blk_drv/hd.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -382,10 +382,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/blk_drv",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/blk_drv/ll_rw_blk.c",
+    "directory": "/Users/yl/linux-0.11/kernel/blk_drv",
+    "file": "/Users/yl/linux-0.11/kernel/blk_drv/ll_rw_blk.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -402,10 +402,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/blk_drv",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/blk_drv/ramdisk.c",
+    "directory": "/Users/yl/linux-0.11/kernel/blk_drv",
+    "file": "/Users/yl/linux-0.11/kernel/blk_drv/ramdisk.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -422,10 +422,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/chr_drv",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/chr_drv/console.c",
+    "directory": "/Users/yl/linux-0.11/kernel/chr_drv",
+    "file": "/Users/yl/linux-0.11/kernel/chr_drv/console.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -442,10 +442,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/chr_drv",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/chr_drv/serial.c",
+    "directory": "/Users/yl/linux-0.11/kernel/chr_drv",
+    "file": "/Users/yl/linux-0.11/kernel/chr_drv/serial.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -462,10 +462,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/chr_drv",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/chr_drv/tty_io.c",
+    "directory": "/Users/yl/linux-0.11/kernel/chr_drv",
+    "file": "/Users/yl/linux-0.11/kernel/chr_drv/tty_io.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -482,10 +482,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/chr_drv",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/chr_drv/tty_ioctl.c",
+    "directory": "/Users/yl/linux-0.11/kernel/chr_drv",
+    "file": "/Users/yl/linux-0.11/kernel/chr_drv/tty_ioctl.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -502,10 +502,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/exit.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/exit.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -522,10 +522,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/fork.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/fork.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -542,10 +542,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/math",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/math/math_emulate.c",
+    "directory": "/Users/yl/linux-0.11/kernel/math",
+    "file": "/Users/yl/linux-0.11/kernel/math/math_emulate.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -562,10 +562,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/mktime.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/mktime.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -582,10 +582,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/panic.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/panic.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -602,10 +602,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/printk.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/printk.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -622,10 +622,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/sched.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/sched.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -642,10 +642,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/signal.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/signal.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -662,10 +662,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/sys.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/sys.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -682,10 +682,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/traps.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/traps.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -702,10 +702,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/kernel/vsprintf.c",
+    "directory": "/Users/yl/linux-0.11/kernel",
+    "file": "/Users/yl/linux-0.11/kernel/vsprintf.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -722,10 +722,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/_exit.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/_exit.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -742,10 +742,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/close.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/close.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -762,10 +762,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/ctype.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/ctype.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -782,10 +782,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/dup.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/dup.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -802,10 +802,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/errno.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/errno.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -822,10 +822,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/execve.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/execve.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -842,10 +842,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/malloc.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/malloc.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -862,10 +862,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/open.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/open.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -882,10 +882,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/setsid.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/setsid.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -902,10 +902,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/string.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/string.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -922,10 +922,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/wait.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/wait.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -942,10 +942,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/lib/write.c",
+    "directory": "/Users/yl/linux-0.11/lib",
+    "file": "/Users/yl/linux-0.11/lib/write.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
@@ -962,10 +962,10 @@
     ]
   },
   {
-    "directory": "/Users/yl/Downloads/高级操作系统/linux-0.11/mm",
-    "file": "/Users/yl/Downloads/高级操作系统/linux-0.11/mm/memory.c",
+    "directory": "/Users/yl/linux-0.11/mm",
+    "file": "/Users/yl/linux-0.11/mm/memory.c",
     "arguments": [
-      "/opt/homebrew/opt/llvm/bin/clang",
+      "/usr/bin/clang",
       "--target=i386-unknown-linux-gnu",
       "-std=gnu89",
       "-ffreestanding",
