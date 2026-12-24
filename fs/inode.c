@@ -166,6 +166,7 @@ static int _bmap(struct m_inode * inode,int block,int create)
 	return i;
 }
 
+/* 把文件内的逻辑块号 block 映射为磁盘块号 */
 int bmap(struct m_inode * inode,int block)
 {
 	return _bmap(inode,block,0);
@@ -284,6 +285,8 @@ struct m_inode * get_pipe_inode(void)
 	return inode;
 }
 
+// iget 与 read_inode 的关系：iget 是入口，先查 inode_table 缓存，
+// 命中则 i_count++ 返回；未命中才占空槽并调用 read_inode 从磁盘加载
 struct m_inode * iget(int dev,int nr)
 {
 	struct m_inode * inode, * empty;
@@ -344,6 +347,9 @@ struct m_inode * iget(int dev,int nr)
 	return inode;
 }
 
+// read_inode 是 iget 的“慢路径”私有子程序（static，仅 iget 一处调用）：
+// 只负责按 (i_dev,i_num) 算块号、bread 读入 d_inode 拷进 m_inode，
+// 不查缓存也不改 i_count
 static void read_inode(struct m_inode * inode)
 {
 	struct super_block * sb;

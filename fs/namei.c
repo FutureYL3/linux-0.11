@@ -761,6 +761,15 @@ int sys_rmdir(const char * name)
 	return 0;
 }
 
+/*
+ * sys_unlink(name)
+ *
+ * unlink 系统调用：删除目录项 name（删除一个文件名/硬链接）。成功返回 0，
+ * 失败返回负错误码。删除只是把目录项里的 inode 号清 0（释放该名字），
+ * 并让目标 inode 的 i_nlinks 减一；只有当 i_nlinks 减到 0 时，该 inode
+ * （及其数据块）才会在随后的 iput 中被真正释放。若还有别的硬链接指向它，
+ * 文件数据仍然存在。目录不能用 unlink 删（要用 rmdir）。
+ */
 int sys_unlink(const char * name)
 {
 	const char * basename;
@@ -769,26 +778,33 @@ int sys_unlink(const char * name)
 	struct buffer_head * bh;
 	struct dir_entry * de;
 
+	// 解析路径：得到最后一级名字所在目录 dir 及该名字 basename/namelen
 	if (!(dir = dir_namei(name,&namelen,&basename)))
 		return -ENOENT;
+	// 路径以 '/' 结尾（指向目录本身）或名字为空 → 不能删
 	if (!namelen) {
 		iput(dir);
 		return -ENOENT;
 	}
+	// 删除目录项需要对父目录有写权限
 	if (!permission(dir,MAY_WRITE)) {
 		iput(dir);
 		return -EPERM;
 	}
+	// 在目录里找到这个目录项（返回其所在块 bh，de 指向该项）
 	bh = find_entry(&dir,basename,namelen,&de);
 	if (!bh) {
 		iput(dir);
-		return -ENOENT;
+		return -ENOENT;			// 文件不存在
 	}
+	// 按目录项里的 inode 号取出目标 inode（读进内存）
 	if (!(inode = iget(dir->i_dev, de->inode))) {
 		iput(dir);
 		brelse(bh);
 		return -ENOENT;
 	}
+	// 若父目录带粘滞位(S_ISVTX)：非 root 只能删除自己拥有的文件，
+	// 或父目录归自己所有（防止在公共目录 /tmp 里删别人的文件）
 	if ((dir->i_mode & S_ISVTX) && !suser() &&
 	    current->euid != inode->i_uid &&
 	    current->euid != dir->i_uid) {
@@ -797,28 +813,41 @@ int sys_unlink(const char * name)
 		brelse(bh);
 		return -EPERM;
 	}
+	// 目标是目录：unlink 不能删目录，要用 rmdir
 	if (S_ISDIR(inode->i_mode)) {
 		iput(inode);
 		iput(dir);
 		brelse(bh);
 		return -EPERM;
 	}
+	// 链接数已经是 0（异常状态）：打印告警并把它修正为 1，避免减成负数
 	if (!inode->i_nlinks) {
 		printk("Deleting nonexistent file (%04x:%d), %d\n",
 			inode->i_dev,inode->i_num,inode->i_nlinks);
 		inode->i_nlinks=1;
 	}
+	// 把目录项里的 inode 号清 0（该项变为空闲），目录块置脏
 	de->inode = 0;
 	bh->b_dirt = 1;
 	brelse(bh);
+	// 目标 inode 的链接数减一，更新状态时间和修改时间；置脏等写回
 	inode->i_nlinks--;
 	inode->i_dirt = 1;
 	inode->i_ctime = CURRENT_TIME;
-	iput(inode);
+	iput(inode);		// 归还引用；若 nlinks 已为 0，iput 会释放 inode 及其数据块
 	iput(dir);
 	return 0;
 }
 
+/*
+ * sys_link(oldname, newname)
+ *
+ * link 系统调用：为已存在的文件 oldname 创建一个新的硬链接 newname。
+ * 即在 newname 所在目录里添加一个目录项，指向 oldname 的同一个 inode，
+ * 并把该 inode 的 i_nlinks 加一。成功返回 0，失败返回负错误码。
+ * 限制：不能对目录建硬链接；两个名字必须在同一设备（同一文件系统）上
+ * （不能跨设备）；newname 不能已存在；需要对 newname 所在目录有写权限。
+ */
 int sys_link(const char * oldname, const char * newname)
 {
 	struct dir_entry * de;
@@ -827,33 +856,40 @@ int sys_link(const char * oldname, const char * newname)
 	const char * basename;
 	int namelen;
 
+	// 先找到 oldname 对应的 inode（必须已存在）
 	oldinode=namei(oldname);
 	if (!oldinode)
 		return -ENOENT;
+	// 不能给目录建硬链接（否则会破坏目录树的树形结构）
 	if (S_ISDIR(oldinode->i_mode)) {
 		iput(oldinode);
 		return -EPERM;
 	}
+	// 解析 newname：得到它所在目录 dir 及最后一级名字 basename
 	dir = dir_namei(newname,&namelen,&basename);
 	if (!dir) {
 		iput(oldinode);
 		return -EACCES;
 	}
+	// newname 为空（以 '/' 结尾）→ 不能作为新链接名
 	if (!namelen) {
 		iput(oldinode);
 		iput(dir);
 		return -EPERM;
 	}
+	// 硬链接不能跨文件系统：两个 inode 必须属于同一设备
 	if (dir->i_dev != oldinode->i_dev) {
 		iput(dir);
 		iput(oldinode);
 		return -EXDEV;
 	}
+	// 在目标目录里新建目录项需要对目录有写权限
 	if (!permission(dir,MAY_WRITE)) {
 		iput(dir);
 		iput(oldinode);
 		return -EACCES;
 	}
+	// newname 已经存在 → 失败
 	bh = find_entry(&dir,basename,namelen,&de);
 	if (bh) {
 		brelse(bh);
@@ -861,16 +897,19 @@ int sys_link(const char * oldname, const char * newname)
 		iput(oldinode);
 		return -EEXIST;
 	}
+	// 在目录里分配一个空闲目录项并写入名字
 	bh = add_entry(dir,basename,namelen,&de);
 	if (!bh) {
 		iput(dir);
 		iput(oldinode);
 		return -ENOSPC;
 	}
+	// 把新目录项的 inode 号填成 oldname 的 inode 号 → 两个名字指向同一 inode
 	de->inode = oldinode->i_num;
 	bh->b_dirt = 1;
 	brelse(bh);
 	iput(dir);
+	// 那个 inode 多了一个链接：nlinks++，更新状态时间/修改时间并置脏
 	oldinode->i_nlinks++;
 	oldinode->i_ctime = CURRENT_TIME;
 	oldinode->i_dirt = 1;

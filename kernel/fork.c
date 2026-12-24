@@ -21,18 +21,35 @@ extern void write_verify(unsigned long address);
 
 long last_pid=0;
 
+/*
+ * verify_area(addr, size)
+ *
+ * 检查用户缓冲区 [addr, addr+size) 能否被内核写入：把这个范围覆盖到的每一页
+ * 都做一次“写时验证”，让只读的写时复制(COW)共享页提前拆分出私有可写页。
+ * 系统调用往用户空间写数据（read/pipe 等）前会先调它，这样内核随后直接写
+ * 用户缓冲区时不会遇到 R/W=0 的页而触发缺页/写保护异常。
+ */
 void verify_area(void * addr,int size)
 {
 	unsigned long start;
 
 	start = (unsigned long) addr;
-	size += start & 0xfff;
-	start &= 0xfffff000;
-	start += get_base(current->ldt[2]);
+	// size 要加上 addr 在当前页内的偏移：start 随后会被向下对齐到页首，
+	// 这一段页内偏移（页首→addr）也会被本次范围覆盖，必须计入总长度。
+	// 否则当 addr 不在页首时，可能少算一页（例如 addr=...F00, size=0x200 实际跨两页）
+	size += start & 0xfff;			// size 加上 start 在该页的页偏移
+	start &= 0xfffff000;			// start 的页基址（向下对齐到页首）
+	start += get_base(current->ldt[2]);	// 加上段基址得到线性地址
+	// 逐页遍历：size 每轮减一页（4096），start 前进一页，直到 size<=0
 	while (size>0) {
-		size -= 4096;
+		size -= 4096;					// 消耗掉这一页
+		// 对本页做写时验证（memory.c 的 write_verify）：
+		//   PDE 不存在 → 什么都不做（真正写入时才会缺页，由 do_no_page 分配）
+		//   PTE 存在且只读((entry&3)==1) → un_wp_page()：
+		//     mem_map 显示只有自己在用则直接置 R/W=1；
+		//     被多方共享（fork 后的 COW 页）则分配新页、拷贝内容、改 PTE 指向新页并置可写
 		write_verify(start);
-		start += 4096;
+		start += 4096;					// 转到下一页
 	}
 }
 

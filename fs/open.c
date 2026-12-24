@@ -213,6 +213,7 @@ int sys_open(const char * filename,int flag,int mode)
 	return (fd);
 }
 
+/* 以 O_CREAT | O_TRUNC 选项调用 sys_open() */
 int sys_creat(const char * pathname, int mode)
 {
 	return sys_open(pathname, O_CREAT | O_TRUNC, mode);
@@ -224,14 +225,14 @@ int sys_close(unsigned int fd)
 
 	if (fd >= NR_OPEN)
 		return -EINVAL;
-	current->close_on_exec &= ~(1<<fd);
-	if (!(filp = current->filp[fd]))
+	current->close_on_exec &= ~(1<<fd);	// 将 fd 对应位图的位置为 0
+	if (!(filp = current->filp[fd]))	// 文件指针不存在，返回 -EINVAL
 		return -EINVAL;
-	current->filp[fd] = NULL;
-	if (filp->f_count == 0)
+	current->filp[fd] = NULL;			// fd 对应文件指针置为 NULL，表示 fd 未使用
+	if (filp->f_count == 0)				// 关闭一个引用计数为 0 的文件，报错
 		panic("Close: file count is 0");
-	if (--filp->f_count)
+	if (--filp->f_count)				// 如果关闭后还有别的引用，return 0 即可
 		return (0);
-	iput(filp->f_inode);
+	iput(filp->f_inode);			// 关闭后引用计数为 0，释放 inode
 	return (0);
 }

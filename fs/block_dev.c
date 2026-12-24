@@ -44,6 +44,11 @@ int block_write(int dev, long * pos, char * buf, int count)
 	return written;
 }
 
+/* 
+ * 不把设备当文件系统解释，而是直接从该设备的第 0 字节开始按块读 
+ * 对块设备文件 read 读到的就是磁盘上的原始内容（包括超级块、inode 表、数据块），
+ * 没有经过文件系统的目录/inode 解析
+ */
 int block_read(int dev, unsigned long * pos, char * buf, int count)
 {
 	int block = *pos >> BLOCK_SIZE_BITS;
