@@ -69,53 +69,81 @@ void sync_inodes(void)
 	}
 }
 
+/*
+ * _bmap(inode, block, create)
+ *
+ * 把文件内的逻辑块号 block 映射为磁盘块号，支持 MINIX 文件系统的块索引结构：
+ *   i_zone[0..6]  直接块
+ *   i_zone[7]     一级间接：指向 1 个块，块内 512 个 unsigned short 块号
+ *   i_zone[8]     二级间接：指向 1 个块（512 个块号），每个再指向一张放 512 个
+ *                 块号的块
+ * create 为 0 只查询（bmap），为 1 时若块不存在则分配（create_block）：
+ * 分配了新的块号会相应置 i_dirt / i_ctime 或 bh->b_dirt，等待写回。
+ * 返回 0 表示该块不存在（或分配失败/读块失败）。
+ */
 static int _bmap(struct m_inode * inode,int block,int create)
 {
 	struct buffer_head * bh;
 	int i;
 
+	// 文件最大块号是 7 + 512 + 512*512 = 268231；越界说明调用方算错了
 	if (block<0)
 		panic("_bmap: block<0");
 	if (block >= 7+512+512*512)
 		panic("_bmap: block>big");
+	// 直接块：block 0~6 分别对应 inode 里的 i_zone[0]~i_zone[6]，
+	// 这些成员直接保存磁盘块号；需要分配且原来为空时用 new_block 分配新块
 	if (block<7) {
+		// create 且 i_zone[block] 还没分配：调用 new_block 申请一个磁盘块
 		if (create && !inode->i_zone[block])
 			if (inode->i_zone[block]=new_block(inode->i_dev)) {
-				inode->i_ctime=CURRENT_TIME;
-				inode->i_dirt=1;
+				inode->i_ctime=CURRENT_TIME;	// 修改时间要更新
+				inode->i_dirt=1;				// inode 内容变了，要写回
 			}
+		// 返回该块号（为 0 表示未分配或分配失败）
 		return inode->i_zone[block];
 	}
+	// 一级间接块：block 7~518（减去 7 后为 0~511）。
+	// i_zone[7] 指向一个“间接块”，其中存着 512 个 unsigned short 块号
+	// （1024B / 2B = 512 项）。每项对应文件里的一个数据块
 	block -= 7;
 	if (block<512) {
+		// 间接块本身还没分配：create 时先分配它（分配后 inode 变脏）
 		if (create && !inode->i_zone[7])
 			if (inode->i_zone[7]=new_block(inode->i_dev)) {
 				inode->i_dirt=1;
 				inode->i_ctime=CURRENT_TIME;
 			}
-		if (!inode->i_zone[7])
+		if (!inode->i_zone[7])		// 没有间接块（且不创建）→ 该块不存在
 			return 0;
+		// 读出间接块（失败返回 0）
 		if (!(bh = bread(inode->i_dev,inode->i_zone[7])))
 			return 0;
-		i = ((unsigned short *) (bh->b_data))[block];
+		i = ((unsigned short *) (bh->b_data))[block];	// 间接块里第 block 项 = 数据块号
+		// create 且该项为 0（数据块还没分配）：分配新块并把块号填进间接块
 		if (create && !i)
 			if (i=new_block(inode->i_dev)) {
 				((unsigned short *) (bh->b_data))[block]=i;
-				bh->b_dirt=1;
+				bh->b_dirt=1;		// 间接块内容变了，置脏
 			}
 		brelse(bh);
-		return i;
+		return i;					// 0 表示没分配/分配失败
 	}
+	// 二级间接块：block 最小是 519，减去 7、再减去 512 后为 0~262143。
+	// i_zone[8] 指向一个块（二级间接块），里面 512 项指向“一级间接块”，
+	// 每个一级间接块再存 512 个数据块号，所以一个 i_zone[8] 管 512*512 块
 	block -= 512;
+	// 第一层：i_zone[8] 指向的二级间接块本身没分配则 create 时分配
 	if (create && !inode->i_zone[8])
 		if (inode->i_zone[8]=new_block(inode->i_dev)) {
 			inode->i_dirt=1;
 			inode->i_ctime=CURRENT_TIME;
 		}
-	if (!inode->i_zone[8])
+	if (!inode->i_zone[8])		// 没有二级间接块 → 该块不存在
 		return 0;
 	if (!(bh=bread(inode->i_dev,inode->i_zone[8])))
 		return 0;
+	// 第一层取第 block>>9 项（即 block/512）→ 得到一级间接块的块号
 	i = ((unsigned short *)bh->b_data)[block>>9];
 	if (create && !i)
 		if (i=new_block(inode->i_dev)) {
@@ -123,8 +151,9 @@ static int _bmap(struct m_inode * inode,int block,int create)
 			bh->b_dirt=1;
 		}
 	brelse(bh);
-	if (!i)
+	if (!i)						// 一级间接块不存在 → 该块不存在
 		return 0;
+	// 第二层：读那张一级间接块，再取其中第 block&511 项 → 真正的数据块号
 	if (!(bh=bread(inode->i_dev,i)))
 		return 0;
 	i = ((unsigned short *)bh->b_data)[block&511];

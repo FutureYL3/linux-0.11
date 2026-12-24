@@ -135,52 +135,81 @@ int sys_chown(const char * filename,int uid,int gid)
 	return 0;
 }
 
+/*
+ * sys_open(filename, flag, mode)
+ *
+ * open 系统调用的实现：
+ *   1. 在进程的文件描述符表 current->filp[] 里找一个最小的空闲 fd；
+ *   2. 在全局 file_table[] 里找一个空闲的 struct file；
+ *   3. 通过 open_namei() 解析路径，得到（或创建）目标文件 inode；
+ *   4. 填好 struct file（f_mode/f_flags/f_inode/f_pos 等），把它绑定到 fd 上。
+ * 成功返回 fd（0,1,2...）；失败返回负错误码（-EINVAL 无可用槽位，
+ * 或 open_namei 返回的 -ENOENT/-EISDIR/-EACCES/-ENOSPC/-EEXIST/-EPERM 等）。
+ *   flag: 打开方式（O_RDONLY/O_WRONLY/O_RDWR + O_CREAT/O_EXCL/O_TRUNC/O_APPEND...）
+ *   mode: 新建文件时的权限位（如 0644），只在需要创建文件时有用
+ */
 int sys_open(const char * filename,int flag,int mode)
 {
 	struct m_inode * inode;
 	struct file * f;
 	int i,fd;
 
-	mode &= 0777 & ~current->umask;
+	// 先用 umask 过滤掉不允许的权限位（open_namei 里还会再 & 一次）
+	mode &= 0777 & ~current->umask;		// 默认不给组用户和其他用户写权限
+	// 在当前进程的文件描述符表里找最小的空闲位置：filp[fd]==NULL 表示未使用
+	// （fd 0/1/2 分别是 stdin/stdout/stderr，通常已被占）
 	for(fd=0 ; fd<NR_OPEN ; fd++)
 		if (!current->filp[fd])
 			break;
-	if (fd>=NR_OPEN)
+	if (fd>=NR_OPEN)	// 满了，返回 -EINVAL
 		return -EINVAL;
-	current->close_on_exec &= ~(1<<fd);
+	// 新打开的 fd 默认不带 close-on-exec 标记（execve 时不会被关闭），
+	// 防止旧的 close_on_exec 位残留到新 fd 上
+	current->close_on_exec &= ~(1<<fd);		// 确保新打开的 fd 默认不带 close-on-exec 标志
+	// 在全局打开文件表 file_table[NR_FILE] 里找一个 f_count==0 的空闲项
 	f=0+file_table;
+	// 在全局文件打开表里找一个空槽（无引用计数）
 	for (i=0 ; i<NR_FILE ; i++,f++)
 		if (!f->f_count) break;
 	if (i>=NR_FILE)
-		return -EINVAL;
-	(current->filp[fd]=f)->f_count++;
+		return -EINVAL;	// 满了，返回 -EINVAL
+	// 先把这个 file 结构绑定到 fd 上（filp[fd] = f），引用计数 +1
+	(current->filp[fd]=f)->f_count++;	// 将 fd 绑定到 f，并将 f 的引用计数 +1
+	// 真正解析路径：找到/创建目标 inode，成功则 inode 已引用，失败返回负错误码
 	if ((i=open_namei(filename,flag,mode,&inode))<0) {
+		// 失败：撤销刚才占用的 fd 和 file 槽位
 		current->filp[fd]=NULL;
 		f->f_count=0;
 		return i;
 	}
 /* ttys are somewhat special (ttyxx major==4, tty major==5) */
+	// 字符设备：tty 有些特殊处理（ttyxx 主设备号 4，tty 主设备号 5）
 	if (S_ISCHR(inode->i_mode))
+		// 主设备号 4：普通 tty 设备(tty0/tty1...)，设备号存在 i_zone[0] 里
 		if (MAJOR(inode->i_zone[0])==4) {
+			// 若当前进程是会话首进程且还没有控制 tty，则把这块 tty 设为它的控制终端
 			if (current->leader && current->tty<0) {
-				current->tty = MINOR(inode->i_zone[0]);
-				tty_table[current->tty].pgrp = current->pgrp;
+				current->tty = MINOR(inode->i_zone[0]);		// 记下控制终端号
+				tty_table[current->tty].pgrp = current->pgrp;	// 记录该 tty 的前台进程组
 			}
 		} else if (MAJOR(inode->i_zone[0])==5)
+			// 主设备号 5：当前控制终端（/dev/tty），没有控制终端就不能打开
 			if (current->tty<0) {
-				iput(inode);
-				current->filp[fd]=NULL;
-				f->f_count=0;
+				iput(inode);			// 归还 inode 引用
+				current->filp[fd]=NULL;	// 撤销 fd
+				f->f_count=0;			// 撤销 file 槽位
 				return -EPERM;
 			}
 /* Likewise with block-devices: check for floppy_change */
+	// 块设备：检查软盘/块设备是否换了盘（cache 失效处理）
 	if (S_ISBLK(inode->i_mode))
 		check_disk_change(inode->i_zone[0]);
-	f->f_mode = inode->i_mode;
-	f->f_flags = flag;
-	f->f_count = 1;
-	f->f_inode = inode;
-	f->f_pos = 0;
+	// 填好 struct file 的各个字段
+	f->f_mode = inode->i_mode;	// 0.11 里 f_mode 存的是 inode 的模式（文件类型+权限）
+	f->f_flags = flag;			// 打开标志（O_RDONLY/O_WRONLY/O_RDWR/O_APPEND...）
+	f->f_count = 1;				// 引用计数：当前进程持有
+	f->f_inode = inode;			// 指向该文件的 inode
+	f->f_pos = 0;				// 读写位置从 0 开始
 	return (fd);
 }
 
