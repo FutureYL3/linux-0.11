@@ -100,6 +100,25 @@ void math_state_restore()
  *   NOTE!!  Task 0 is the 'idle' task, which gets called when no other
  * tasks can run. It can not be killed, and it cannot sleep. The 'state'
  * information in task[0] is never used.
+ *
+ * schedule() —— 进程调度器
+ *
+ * 作用：挑一个 TASK_RUNNING 且时间片(counter)最大的任务运行，做一次任务切换
+ * （switch_to(next) 是硬件任务切换，经 TSS 切走/恢复现场）。
+ * 调用者：sleep_on/interruptible_sleep_on/sys_pause/sys_waitpid 等主动让出、
+ *         do_timer 时钟中断时间片用完、_system_call 的 reschedule、
+ *         do_exit/release 等。
+ *
+ * 流程分两步：
+ *   1. “预处理”：扫描 task[63..1]，给到期的 alarm 置 SIGALRM 信号，
+ *      并把“可中断睡眠中、且有未阻塞信号”的任务改成可运行。
+ *   2. “真正调度”：在所有 TASK_RUNNING 的任务里选 counter 最大的；
+ *      如果所有可运行任务的 counter 都用光了（<=0），按
+ *      counter = counter/2 + priority 重新分配时间片后再选一遍。
+ *      一个可运行任务都没有时，选 task[0]（idle 任务）空转。
+ *
+ * 注意：task[0] 是 idle，不参与上面的扫描（循环到 task[1] 为止），
+ * 只有“没有别的任务可运行”时才会被默认选中；它不能被杀死也不能睡眠。
  */
 void schedule(void)
 {
@@ -108,15 +127,18 @@ void schedule(void)
 
 /* check alarm, wake up any interruptible tasks that have got a signal */
 
-	// 遍历 task[63]..task[1]（不含 task[0]）
+	// 【第一步】遍历 task[63]..task[1]（不含 task[0]），预处理闹钟与信号
 	for(p = &LAST_TASK ; p > &FIRST_TASK ; --p)
 		if (*p) {
-			// 闹钟到点：置 SIGALRM 信号位，清 alarm
+			// 闹钟到点（alarm < jiffies）：置 SIGALRM 信号位，清 alarm
 			if ((*p)->alarm && (*p)->alarm < jiffies) {
 					(*p)->signal |= (1<<(SIGALRM-1));
 					(*p)->alarm = 0;
 				}
-			// 有未阻塞的待处理信号，且处于可中断睡眠 → 唤醒为可运行
+			// 有“未被阻塞”的待处理信号，且任务处于可中断睡眠 → 唤醒为可运行
+			// （_BLOCKABLE = ~(SIGKILL|SIGSTOP)，即可被阻塞的那批信号；
+			//   blocked 是当前被屏蔽的位图；(_BLOCKABLE & blocked) 是被屏蔽的位，
+			//   对其取反后与 signal 相与，剩下的是“可送达且未被屏蔽”的信号）
 			if (((*p)->signal & ~(_BLOCKABLE & (*p)->blocked)) &&
 			(*p)->state==TASK_INTERRUPTIBLE)
 				(*p)->state=TASK_RUNNING;
@@ -124,21 +146,25 @@ void schedule(void)
 
 /* this is the scheduler proper: */
 
+	// 【第二步】选一个任务运行。外层 while(1) 用于“时间片全用光时重分配后再选”
 	while (1) {
-		c = -1;
+		c = -1;				// 当前最优的 counter 值，初始设 -1（比任何 counter 小）
 		next = 0;            // 没有可运行任务时默认选 task[0]（idle 任务）
-		i = NR_TASKS;
+		i = NR_TASKS;		// 从 task[63] 开始往前扫
 		p = &task[NR_TASKS];
 		// 从 task[63] 往回扫到 task[1]，挑 state==RUNNING 且 counter 最大的
-		while (--i) {
-			if (!*--p)
+		while (--i) {		// i 每次减 1（63..1），对应 task[63]..task[1]
+			if (!*--p)		// 空槽位跳过
 				continue;
 			if ((*p)->state == TASK_RUNNING && (*p)->counter > c)
-				c = (*p)->counter, next = i;
+				c = (*p)->counter, next = i;	// 记录更优者：counter 与下标
 		}
-		// 找到 c>0 的可运行任务，或没有任何 RUNNING 任务（c 仍为 -1，next=0）→ 结束
+		// c>0：找到了有剩余时间片的可运行任务 → 跳出循环切换
+		// c==-1：没有任何 RUNNING 任务 → next 仍为 0，选 idle(task[0])
 		if (c) break;
-		// 所有可运行任务的 counter 都耗光了：按 旧值/2 + 优先级 重新分配时间片
+		// 走到这里说明 c==0：所有可运行任务的 counter 都已耗尽，重新分配时间片
+		// 公式：新 counter = 旧 counter/2 + priority
+		// （旧 counter/2 让之前没用完的人保留一部分，priority 给高优先级更多份额）
 		for(p = &LAST_TASK ; p > &FIRST_TASK ; --p)
 			if (*p)
 				(*p)->counter = ((*p)->counter >> 1) +
@@ -154,48 +180,93 @@ int sys_pause(void)
 	return 0;
 }
 
+/*
+ * sleep_on(p)
+ *
+ * 让当前任务在“等待队列”上睡眠（不可中断睡眠）。p 是一个“队列头指针”，
+ * 0.11 里没有正规的等待队列结构，而是靠局部变量 tmp 在栈上把等待者串成
+ * 一条“隐式链”：
+ *   *p 指向最后一个来睡的任务（队首），每个任务在自己的栈帧里留着 tmp，
+ *   tmp 指向它睡之前队首的那个任务（也就是比它先睡的那一个）。
+ *   先睡的 A：*p=A，tmp=NULL；后来的 B：*p=B，B 的 tmp=A。
+ * 具体做法：
+ *   1. tmp = *p（记住原来的队首），*p = current（把自己压到队首）；
+ *   2. 把自己状态置 TASK_UNINTERRUPTIBLE，调 schedule() 让出 CPU；
+ *   3. 被唤醒（schedule 返回到这里）后，把 tmp 也置为可运行(0)。于是 A
+ *      被 B 唤醒，A 再唤醒自己 tmp 里的更早等待者……逐级传递，最终整条链
+ *      上的任务都会被唤醒——这是“惊群”式的唤醒：大家醒来后各自再检查条件、
+ *      决定是否继续睡。
+ * 注意：不可中断——即使收到信号也不会提前醒来（适合等磁盘 I/O 这类必须等完的场合）。
+ * task[0]（idle 任务）不允许睡眠，否则 panic。
+ */
 void sleep_on(struct task_struct **p)
 {
 	struct task_struct *tmp;
 
-	if (!p)
+	if (!p)							// 队列头指针为 NULL，直接返回
 		return;
-	if (current == &(init_task.task))
+	if (current == &(init_task.task))	// 任务 0 不能睡（它是空闲任务，睡了系统就停了）
 		panic("task[0] trying to sleep");
-	tmp = *p;
-	*p = current;
-	current->state = TASK_UNINTERRUPTIBLE;
-	schedule();
-	if (tmp)
-		tmp->state=0;
+	tmp = *p;						// 记住原先的队首
+	*p = current;					// 把自己压到队首
+	current->state = TASK_UNINTERRUPTIBLE;	// 置为不可中断睡眠状态
+	schedule();						// 让出 CPU，等待被唤醒
+	if (tmp)						// 唤醒后，把原来排在队首的那个任务也置为可运行
+		tmp->state=0;				// （依次传递，把所有等待者都唤醒）
+									// ↑ 这也意味着这种等待方式是“惊群”：一个 wake_up
+									//   会把整条链上的所有等待者都叫醒，大家醒来各自再检查条件
 }
 
+/*
+ * interruptible_sleep_on(p)
+ *
+ * 与 sleep_on 类似，但设置的是“可中断睡眠”（TASK_INTERRUPTIBLE）——
+ * 收到信号时可以由 schedule 逻辑把它唤醒（见 schedule 开头扫 signal 的代码）。
+ * 因为可能被信号提前唤醒，醒来后要再看一遍队列：若队列里已经有新来的任务
+ * （*p != current），说明自己是“被抢占”的，得把自己的状态改回可运行、
+ * 让位给别人，然后 goto repeat 重新睡下去——直到轮到自己位于队首才真正返回。
+ * 返回前把 *p 置空、并唤醒旧队首 tmp。
+ */
 void interruptible_sleep_on(struct task_struct **p)
 {
 	struct task_struct *tmp;
 
 	if (!p)
 		return;
-	if (current == &(init_task.task))
+	if (current == &init_task.task)
 		panic("task[0] trying to sleep");
-	tmp=*p;
-	*p=current;
-repeat:	current->state = TASK_INTERRUPTIBLE;
-	schedule();
+	tmp=*p;						// 记住原队首
+	*p=current;					// 自己压到队首
+repeat:	current->state = TASK_INTERRUPTIBLE;	// 可中断睡眠
+	schedule();					// 让出 CPU
+	// 醒来后：如果队首已经不是自己（又有后来的任务压在上面，或已被别人处理），
+	// 说明还排在别人后面，要把新队首唤醒并重新睡
 	if (*p && *p != current) {
-		(**p).state=0;
+		(**p).state=0;			// 唤醒新队首
 		goto repeat;
 	}
-	*p=NULL;
-	if (tmp)
+	*p=NULL;					// 轮到自己了：清空队列头
+	if (tmp)					// 把之前排在后面的旧队首也唤醒
 		tmp->state=0;
 }
 
+/*
+ * wake_up(p)
+ *
+ * 唤醒队列 *p 上的等待者。0.11 的等待链是“隐式”的（靠每个 sleep_on 调用者
+ * 留在自己栈帧里的 tmp 串起来），所以这里只能看到队首一个任务：
+ *   1. (**p).state = 0：把队首任务置为 TASK_RUNNING，让它能被 schedule 选中；
+ *   2. *p = NULL：把队列头清空（这个队列此时“没人等”了）。
+ * 注意：只叫醒队首一个，其余的人由被叫醒者在 sleep_on() 里执行
+ *       “tmp->state = 0”沿链逐级唤醒 —— 也就是所谓的“惊群”：整条链上
+ *       的人都醒，醒来后再各自检查条件，不满足的重新睡。
+ * 调用者不需要预先判断 p 是否为空——函数内部已判空。
+ */
 void wake_up(struct task_struct **p)
 {
-	if (p && *p) {
-		(**p).state=0;
-		*p=NULL;
+	if (p && *p) {				// 队列头指针存在且队里确实有人
+		(**p).state=0;			// 唤醒队首任务（状态改回 TASK_RUNNING）
+		*p=NULL;				// 清空队列头，表示该队列已空
 	}
 }
 

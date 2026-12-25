@@ -200,45 +200,78 @@ static char * envp_rc[] = { "HOME=/", NULL };
 static char * argv[] = { "-/bin/sh",NULL };
 static char * envp[] = { "HOME=/usr/root", NULL };
 
+/*
+ * init()
+ *
+ * 进程 1（由 main() 里 fork 出来的那个子进程）执行的函数，是第一个真正的
+ * 用户态“进程 1”；它是所有其他用户进程的祖先进程（pid 1），永远不会退出。
+ *
+ * 做四件事：
+ *   1. setup(&drive_info)：sys_setup 系统调用，初始化硬盘/分区/根文件系统挂载
+ *      （main() 里并没有调用它，这是唯一一次真正调用）
+ *   2. 打开 /dev/tty0 并 dup 两次 → 让 fd 0/1/2 指向控制台终端，这样后面的
+ *      printf 才有输出，fork 出的子进程（shell）也继承这三个 fd
+ *   3. 打印缓冲区数量/空闲内存信息
+ *   4. 从 /etc/rc 启动 shell（RC 方式），等它结束后进入无限循环：不断 fork 出
+ *      shell 并 wait 它结束，若 shell 退出就打印退出码、sync、再起一个
+ */
 void init(void)
 {
 	int pid,i;
 
+	// 系统调用：初始化硬盘分区表、挂载根文件系统（sys_setup 只允许调用一次）
+	// 参数 &drive_info 是 setup.s 从 BIOS 备份来的硬盘参数
 	setup((void *) &drive_info);
+	// 打开控制台终端；此时进程 1 没有任何打开的 fd，所以最小空闲 fd 是 0，
+	// open 返回 0，即 fd 0 指向 /dev/tty0（O_RDWR 读写）
 	(void) open("/dev/tty0",O_RDWR,0);
+	// 两次 dup(0)：把 fd 1（stdout）和 fd 2（stderr）也指向同一个 tty0
 	(void) dup(0);
 	(void) dup(0);
+	// 打印启动信息：缓冲区块数及其总字节数、剩余空闲内存
 	printf("%d buffers = %d bytes buffer space\n\r",NR_BUFFERS,
 		NR_BUFFERS*BLOCK_SIZE);
 	printf("Free mem: %d bytes\n\r",memory_end-main_memory_start);
+	// fork 一个子进程来跑 /etc/rc 里的初始化脚本（用 /bin/sh 解释它）
 	if (!(pid=fork())) {
+		// 子进程：把 fd 0 关掉，再以只读方式打开 /etc/rc，
+		// 这样最小空闲 fd 0 就被 /etc/rc 占用 → shell 的 stdin 变成 rc 脚本
 		close(0);
 		if (open("/etc/rc",O_RDONLY,0))
-			_exit(1);
+			_exit(1);			// 脚本不存在/打不开 → 退出码 1
+		// 用这个 shell 执行 rc 脚本（shell 默认从 stdin 里读命令来执行）
 		execve("/bin/sh",argv_rc,envp_rc);
-		_exit(2);
+		_exit(2);				// execve 失败 → 退出码 2
 	}
+	// 父进程（进程 1）等这个子进程结束：wait(&i) 返回结束的子进程 pid，
+	// 不等于 pid 就继续等（处理被其他信号/子进程打断的情况）
 	if (pid>0)
 		while (pid != wait(&i))
 			/* nothing */;
+	// rc 脚本跑完之后进入无限循环：每次 fork 一个新 shell 并等待它结束
 	while (1) {
 		if ((pid=fork())<0) {
-			printf("Fork failed in init\r\n");
+			printf("Fork failed in init\r\n");	// fork 失败（任务表满）
 			continue;
 		}
 		if (!pid) {
+			// 子进程：关闭继承来的 0/1/2，成为新的会话首进程（脱离原控制终端）
 			close(0);close(1);close(2);
-			setsid();
+			setsid();				// 新建会话，成为会话首进程
+			// 重新打开 /dev/tty0 作为 0/1/2（新会话的控制终端）
 			(void) open("/dev/tty0",O_RDWR,0);
 			(void) dup(0);
 			(void) dup(0);
+			// 执行登录 shell："-/bin/sh" 前面的 '-' 表示是登录 shell（会读 /etc/profile 之类）
 			_exit(execve("/bin/sh",argv,envp));
 		}
+		// 父进程：等这个 shell 结束（wait 返回任意子进程，直到是 pid 为止）
 		while (1)
 			if (pid == wait(&i))
 				break;
 		printf("\n\rchild %d died with code %04x\n\r",pid,i);
-		sync();
+		sync();					// 把缓冲区里的数据同步回磁盘
+		// 然后回到 while(1) 顶部再 fork 一个新的 shell（相当于“重新登录”）
 	}
 	_exit(0);	/* NOTE! _exit, not exit() */
 }

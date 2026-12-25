@@ -217,13 +217,28 @@ _timer_interrupt:
 	addl $4,%esp		# task switching to accounting ...
 	jmp ret_from_sys_call
 
+/*
+ * _sys_execve —— execve 系统调用的汇编入口（sys_call_table[11]）
+ *
+ * 与 fork 不同，execve 不需要复制进程，而是“原地”把当前进程换成新程序：
+ * do_execve 会把内核栈上 iret 帧里的用户 EIP/ESP 改写成新程序的入口和栈，
+ * 所以这里要把那个 iret 帧的 EIP 槽位的“地址”交给它修改。
+ *
+ * 此时内核栈布局（在 _system_call 已压完寄存器后）：
+ *   0x00 %eax  0x04 %ebx  0x08 %ecx  0x0C %edx
+ *   0x10 %fs   0x14 %es   0x18 %ds
+ *   0x1C %eip  ← do_execve 要改写的就是这一格
+ *   0x20 %cs   0x24 %eflags  0x28 %oldesp  0x2C %oldss
+ *   再往上还有 call _sys_call_table 压的返回地址
+ */
 .align 2
 _sys_execve:
-	lea EIP(%esp),%eax
-	pushl %eax
-	call _do_execve
-	addl $4,%esp
-	ret
+	lea EIP(%esp),%eax		# eax = &(iret 帧里的 EIP 槽位)；do_execve 通过它改写返回现场
+	pushl %eax				# 第 1 个参数：unsigned long *eip（指向 iret 帧）
+	call _do_execve			# 参数依次为 (eip, tmp, filename, argv, envp)
+							# （filename/argv/envp 由 system_call 开头压入 ebx/ecx/edx 得来）
+	addl $4,%esp			# 清掉我们为 do_execve 压的那 1 个参数（cdecl）
+	ret						# 返回 _system_call，之后 ret_from_sys_call → iret 用新的 eip/esp
 
 .align 2
 _sys_fork:

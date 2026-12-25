@@ -224,6 +224,17 @@ int copy_page_tables(unsigned long from,unsigned long to,long size)
  * It returns the physical address of the page gotten, 0 if
  * out of memory (either when trying to access page-table or
  * page.)
+ *
+ * put_page(page, address)
+ *
+ * 把物理页 page 挂到线性地址 address 对应的页表项(PTE)上：
+ *   1. 取 address 对应的页目录项 PDE；如果该 PDE 的 P=0（还没有页表），
+ *      先分配一页当新的页表并写进 PDE（标志 P|RW|US=7）；
+ *   2. 再把 address 对应的 PTE 设成 page|7（P|RW|US 全开）。
+ * 成功返回 page；失败（分配页表时没有空闲页）返回 0。
+ * 注意 address 是“线性地址”；本函数直接计算出 PDE/PTE 在内存中的地址并改写
+ * （0.11 里页目录在物理 0，页表也在恒等映射的低端内存里，可直接当指针用）。
+ * 这页此前若不存在(P=0)，TLB 里不会有它的旧翻译，所以不需要 invalidate。
  */
 unsigned long put_page(unsigned long page,unsigned long address)
 {
@@ -231,22 +242,31 @@ unsigned long put_page(unsigned long page,unsigned long address)
 
 /* NOTE !!! This uses the fact that _pg_dir=0 */
 
+	// 检查 1：page 必须在 mem_map 管理的范围内（1MB ~ HIGH_MEMORY），否则只警告
 	if (page < LOW_MEM || page >= HIGH_MEMORY)
 		printk("Trying to put page %p at %p\n",page,address);
+	// 检查 2：page 的引用计数应为 1（刚分配、只归当前使用者），否则警告
 	if (mem_map[(page-LOW_MEM)>>12] != 1)
 		printk("mem_map disagrees with %p at %p\n",page,address);
+	// 取 address 所在 PDE 的地址：页目录内偏移 = 目录索引×4 = (address>>20)&0xffc
+	// （页目录在物理 0，所以这个偏移直接就是它的指针）
 	page_table = (unsigned long *) ((address>>20) & 0xffc);
+	// PDE 的 P 位为 1 → 这张页表已存在
 	if ((*page_table)&1)
+		// 取出页表基址（清掉 PDE 低 12 位的标志），指向页表
 		page_table = (unsigned long *) (0xfffff000 & *page_table);
 	else {
+		// PDE 的 P=0：该 4MB 区的页表还没建 → 分配一页当页表
 		if (!(tmp=get_free_page()))
-			return 0;
-		*page_table = tmp|7;
-		page_table = (unsigned long *) tmp;
+			return 0;				// 没有空闲页 → 挂页失败
+		*page_table = tmp|7;			// 新页表地址写进 PDE，标志 P|RW|US
+		page_table = (unsigned long *) tmp;	// page_table 现在指向这张新页表
 	}
+	// 把 page 写进对应 PTE：页表内下标 = (address>>12)&0x3ff，
+	// 值 = page | 7（P|RW|US 全开）
 	page_table[(address>>12) & 0x3ff] = page | 7;
-/* no need for invalidate */
-	return page;
+/* no need to invalidate */
+	return page;						// 返回挂上的物理页地址（失败为 0）
 }
 
 /*
